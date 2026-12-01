@@ -4486,7 +4486,7 @@ function cursoCompleto(v) {
   if (!v || !v.curso) return "";
   return [v.curso, (v.cursoItens || []).length ? "(" + v.cursoItens.join(" + ") + ")" : "", v.cursoOferta ? "· " + v.cursoOferta : ""].filter(Boolean).join(" ");
 }
-const PLATAFORMAS = ["Hotmart", "Greenn", "Guru", "TMB", "Assiny", "Cademi", "Pix direto", "Outra"];
+const PLATAFORMAS = ["Hotmart", "Greenn", "Guru", "TMB", "Assiny", "Hubla", "Cademi", "Pix direto", "Outra"];
 const FORMAS_PG = ["Pix", "Cartão", "Boleto", "Recorrência", "Dinheiro", "Outro"];
 const dinheiro = (n) => "R$ " + Number(n || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dinheiroCurto = (n) => {
@@ -4680,7 +4680,7 @@ function TelaMetricas({ mes, onVoltar, showToast }) {
   }
   function limparPeriodo() { setDe(""); setAte(""); setAberto(null); }
 
-  const ABAS = [["cursos", "Por curso"], ["formas", "Como pagou"], ["plataformas", "Plataforma"], ["parcelas", "Parcelamento"]];
+  const ABAS = [["cursos", "Por curso"], ["formas", "Como pagou"], ["plataformas", "Plataforma"], ["parcelas", "Parcelamento"], ["indicacao", "Indicação"], ["indicadores", "Quem indicou"]];
   const nrm = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const lista = (d ? (d[aba] || []) : []).filter((x) => !busca.trim() || nrm(x.nome).includes(nrm(busca)));
   const maior = lista.reduce((m, x) => Math.max(m, x.valor), 0) || 1;
@@ -4744,7 +4744,7 @@ function TelaMetricas({ mes, onVoltar, showToast }) {
 
           {lista.length === 0 ? (
             <div className="crm-col-vazio">
-              {busca ? `Nada encontrado para "${busca}".` : "Nenhuma venda neste mês."}
+              {busca ? `Nada encontrado para "${busca}".` : aba === "indicadores" ? "Nenhuma venda por indicação neste período." : "Nenhuma venda neste mês."}
             </div>
           ) : (
             <div className="mt-lista">
@@ -4900,7 +4900,7 @@ function ModalPessoaRapida({ pessoa, pessoas, mes, isGer = true, onVerPainel, on
                       {d.vendas.map((v) => (
                         <div key={v.id} className="vd-dia-item">
                           <div className="vd-dia-cli">{v.cliente || "—"}
-                            <small title={cursoCompleto(v)}>{[cursoTxt(v), v.formaLabel || v.forma, v.parcelas ? v.parcelas + "x" : "", v.plataforma].filter(Boolean).join(" · ")}</small>
+                            <small title={cursoCompleto(v)}>{[cursoTxt(v), v.formaLabel || v.forma, v.parcelas ? v.parcelas + "x" : "", v.plataforma, (v.indicacao ? "Indicação" + (v.indicadoPor ? " de " + v.indicadoPor : "") : "")].filter(Boolean).join(" · ")}</small>
                           </div>
                           <div className="vd-dia-vals">{dinheiro(v.valor)}<small>recebido {dinheiro(v.recebido)}</small></div>
                         </div>
@@ -5150,7 +5150,7 @@ function DiaADia({ vendas, onEditar, onExcluir }) {
           {d.vendas.map((v) => (
             <div key={v.id} className="vd-dia-item">
               <div className="vd-dia-cli">{v.cliente || "—"}
-                <small title={cursoCompleto(v)}>{[cursoTxt(v), v.formaLabel || v.forma, v.parcelas ? v.parcelas + "x" : "", v.plataforma].filter(Boolean).join(" · ")}</small>
+                <small title={cursoCompleto(v)}>{[cursoTxt(v), v.formaLabel || v.forma, v.parcelas ? v.parcelas + "x" : "", v.plataforma, (v.indicacao ? "Indicação" + (v.indicadoPor ? " de " + v.indicadoPor : "") : "")].filter(Boolean).join(" · ")}</small>
               </div>
               <div className="vd-dia-vals">{dinheiro(v.valor)}<small>recebido {dinheiro(v.recebido)}</small></div>
               {(onEditar || onExcluir) && (
@@ -5951,7 +5951,7 @@ function PainelVendas({ showToast, isGer = true, ehLider = false }) {
                 <div key={v.id} className="vd-dodia-item">
                   <span className="vd-dodia-vend">{v.pessoaNome}</span>
                   <div className="vd-dodia-cli">{v.cliente || "—"}
-                    <small title={cursoCompleto(v)}>{[cursoTxt(v), v.formaLabel || v.forma, v.parcelas ? v.parcelas + "x" : "", v.plataforma].filter(Boolean).join(" · ")}</small>
+                    <small title={cursoCompleto(v)}>{[cursoTxt(v), v.formaLabel || v.forma, v.parcelas ? v.parcelas + "x" : "", v.plataforma, (v.indicacao ? "Indicação" + (v.indicadoPor ? " de " + v.indicadoPor : "") : "")].filter(Boolean).join(" · ")}</small>
                   </div>
                   <div className="vd-dodia-vals">{dinheiro(v.valor)}<small>recebido {dinheiro(v.recebido)}</small></div>
                 </div>
@@ -6243,6 +6243,7 @@ function ListaVendas({ vendas, onEditar, onExcluir }) {
               {v.parcelas ? " " + v.parcelas + "x" : ""}
               {v.plataforma ? " · " + v.plataforma : ""}
               {v.codigo ? " · cód " + v.codigo : ""}
+              {v.indicacao && <span className="vd-tag-ind" title={v.indicadoPor ? "Indicado por " + v.indicadoPor : "Venda por indicação"}>Indicação{v.indicadoPor ? " · " + v.indicadoPor : ""}</span>}
             </div>
           </div>
           <div className="vd-item-vals">
@@ -6502,6 +6503,7 @@ function FormVenda({ form, setForm, pessoas, isGer = true, onSalvo, showToast, v
       curso: form.curso, cursoItens: form.cursoItens || [], cursoOferta: form.cursoOferta || "",
       forma: form.forma, plataforma: form.plataforma, codigo: form.codigo,
       parcelas: form.parcelas, valor: form.valor, recebido: form.recebido,
+      indicacao: !!form.indicacao, indicadoPor: form.indicacao ? (form.indicadoPor || "") : "",
       data: form.data, confirmar: !!confirmar,
     };
     try {
@@ -6517,7 +6519,7 @@ function FormVenda({ form, setForm, pessoas, isGer = true, onSalvo, showToast, v
 
   const comParcela = /cart|boleto|recorr/i.test(form.forma || "");
   const vNum = valorNumero(form.valor);
-  const resumo = [vNum > 0 ? dinheiro(vNum) : null, form.curso && itemCurso(form.curso) ? cursoTxt(form) : null, form.forma].filter(Boolean).join(" · ");
+  const resumo = [vNum > 0 ? dinheiro(vNum) : null, form.curso && itemCurso(form.curso) ? cursoTxt(form) : null, form.forma, form.indicacao ? "Indicação" : null].filter(Boolean).join(" · ");
 
   return (
     <Portal>
@@ -6569,6 +6571,15 @@ function FormVenda({ form, setForm, pessoas, isGer = true, onSalvo, showToast, v
               <label className="vf-campo"><span>Telefone</span><input className="input" inputMode="tel" value={form.telefone} onChange={(e) => set("telefone", e.target.value)} onBlur={(e) => set("telefone", mascaraFone(e.target.value))} placeholder="(44) 99999-9999" /></label>
               <label className="vf-campo"><span>E-mail</span><input className="input" type="email" value={form.email} onChange={(e) => set("email", e.target.value)} placeholder="cliente@email.com" /></label>
             </div>
+            <button type="button" className={"vf-ind" + (form.indicacao ? " on" : "")} aria-pressed={!!form.indicacao} onClick={() => set("indicacao", !form.indicacao)}>
+              <span className="vf-ind-box">{form.indicacao ? "✓" : ""}</span>
+              <span className="vf-ind-txt"><b>Venda por indicação</b><small>Marque se o cliente chegou indicado por alguém</small></span>
+            </button>
+            {form.indicacao && (
+              <label className="vf-campo vf-ind-quem"><span>Quem indicou</span>
+                <input className="input" value={form.indicadoPor || ""} onChange={(e) => set("indicadoPor", e.target.value)} placeholder="Nome de quem indicou (aluno, amigo…) — opcional" />
+              </label>
+            )}
           </section>
 
           <section className="vf-sec">
@@ -13024,7 +13035,7 @@ const CAMPOS_LIB = [
   { k: "dataCompra", label: "Data da compra", type: "date", req: true },
   { k: "codigoVenda", label: "Código da venda", req: true },
   { k: "vendedor", label: "Vendedor", req: true },
-  { k: "formaVenda", label: "Forma da venda", opc: ["Guru", "Greenn", "Hotmart", "TMB", "PIX CNPJ"], req: true },
+  { k: "formaVenda", label: "Forma da venda", opc: ["Guru", "Greenn", "Hotmart", "TMB", "Hubla", "PIX CNPJ"], req: true },
   { k: "curso", label: "Curso", req: true },
   { k: "valorTotal", label: "Valor total", req: true },
   { k: "observacoes", label: "Observações da negociação", area: true },

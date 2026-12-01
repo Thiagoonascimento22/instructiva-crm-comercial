@@ -200,6 +200,8 @@ export function instalarVendas({ app, getDb, saveDB, saveSoon, proximoId, auth, 
       foto: fotoDe(p), fotoPropria: !!p.foto,
     };
   }
+  // venda por indicação: aceita true, "true", "sim", 1
+  const simNao = (x) => x === true || x === 1 || /^(true|sim|s|1)$/i.test(String(x == null ? "" : x).trim());
   function vendaPublica(v) {
     const p = db.vendas.pessoas.find((x) => x.id === v.pessoaId);
     return {
@@ -210,6 +212,7 @@ export function instalarVendas({ app, getDb, saveDB, saveSoon, proximoId, auth, 
       codigo: v.codigo || "", parcelas: Number(v.parcelas) || 0,
       valor: num(v.valor), recebido: num(v.recebido), aGerar: num(v.aGerar),
       obs: v.obs || "", data: v.data, mes: mesDe(v.data),
+      indicacao: !!v.indicacao, indicadoPor: v.indicacao ? (v.indicadoPor || "") : "",
       criadoPorNome: v.criadoPorNome || "", criadoEm: v.criadoEm,
     };
   }
@@ -663,6 +666,8 @@ export function instalarVendas({ app, getDb, saveDB, saveSoon, proximoId, auth, 
       codigo: String(b.codigo || "").trim().slice(0, 60),
       parcelas: Math.max(0, Math.min(60, parseInt(b.parcelas, 10) || 0)),
       obs: String(b.obs || "").trim().slice(0, 200),
+      indicacao: simNao(b.indicacao),
+      indicadoPor: simNao(b.indicacao) ? String(b.indicadoPor || "").trim().slice(0, 90) : "",
       data,
       criadoPor: req.user.id,
       criadoPorNome: req.user.nome,
@@ -703,6 +708,9 @@ export function instalarVendas({ app, getDb, saveDB, saveSoon, proximoId, auth, 
     if (b.parcelas !== undefined) v.parcelas = Math.max(0, Math.min(60, parseInt(b.parcelas, 10) || 0));
     if (b.forma !== undefined) v.forma = String(b.forma).trim().slice(0, 30);
     if (b.obs !== undefined) v.obs = String(b.obs).trim().slice(0, 200);
+    if (b.indicacao !== undefined) v.indicacao = simNao(b.indicacao);
+    if (b.indicadoPor !== undefined) v.indicadoPor = String(b.indicadoPor).trim().slice(0, 90);
+    if (!v.indicacao) v.indicadoPor = "";
     if (b.data !== undefined) v.data = paraData(b.data);
     salvar();
     res.json({ ok: true, venda: vendaPublica(v) });
@@ -1395,6 +1403,8 @@ export function instalarVendas({ app, getDb, saveDB, saveSoon, proximoId, auth, 
       formas: soma((v) => formaCanonica(v), "forma"),
       plataformas: soma((v) => String(v.plataforma || "").trim() || "Direto", "plataforma"),
       parcelas: soma((v) => (Number(v.parcelas) > 1 ? Number(v.parcelas) + "x" : "À vista"), "parcelas"),
+      indicacao: soma((v) => (v.indicacao ? "Venda por indicação" : "Sem indicação"), "indicacao"),
+      indicadores: soma((v) => (v.indicacao ? (String(v.indicadoPor || "").trim() || "Indicação sem nome") : "—"), "indicador").filter((x) => x.nome !== "—"),
     });
   });
 

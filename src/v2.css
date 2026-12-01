@@ -2078,3 +2078,16 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
   .cu-nome { grid-column: 2; }
 }
 .sc-busca input, .sc-busca input:focus { border: 0 !important; box-shadow: none !important; outline: none; padding: 0; }
+
+/* venda por indicação (formulário de venda) */
+.vf-ind { display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 12px; padding: 11px 14px; border-radius: 12px; border: 1px dashed var(--line); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, background .15s; }
+.vf-ind:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--line)); }
+.vf-ind.on { border-style: solid; border-color: var(--brand); background: var(--brand-soft); }
+.vf-ind-box { flex: none; width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; color: #fff; background: var(--card); }
+.vf-ind.on .vf-ind-box { border-color: var(--brand); background: var(--brand); }
+.vf-ind-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.vf-ind-txt b { font-size: 13.5px; font-weight: 650; }
+.vf-ind.on .vf-ind-txt b { color: var(--brand-soft-ink); }
+.vf-ind-txt small { font-size: 12px; color: var(--muted); }
+.vf-ind-quem { margin-top: 10px; }
+.vd-tag-ind { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 650; background: var(--brand-soft); color: var(--brand-soft-ink); vertical-align: 1px; }
