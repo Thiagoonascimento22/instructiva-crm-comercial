@@ -2091,3 +2091,102 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
 .vf-ind-txt small { font-size: 12px; color: var(--muted); }
 .vf-ind-quem { margin-top: 10px; }
 .vd-tag-ind { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 650; background: var(--brand-soft); color: var(--brand-soft-ink); vertical-align: 1px; }
+
+/* ===== v2.10 · Desempenho com comissão pela TABELA + disputa semanal (dez/2026 em diante) ===== */
+.dt-hero { background: var(--surface-2); border-radius: 16px; padding: 18px 20px; margin-bottom: 18px; }
+.dt-hero.grande { padding: 22px 24px; margin-bottom: 14px; }
+.dt-hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.dt-rot { font-size: 11.5px; font-weight: 700; color: var(--faint); text-transform: uppercase; letter-spacing: .05em; }
+.dt-valor { font-size: 34px; font-weight: 850; letter-spacing: -.03em; color: var(--mint); line-height: 1.1; margin-top: 4px; }
+.dt-hero.grande .dt-valor { font-size: 40px; }
+.dt-sub { font-size: 13px; color: var(--muted); margin-top: 3px; }
+.dt-topo { font-size: 12px; font-weight: 700; color: #b45309; background: rgba(245, 158, 11, .14); border-radius: 999px; padding: 4px 11px; white-space: nowrap; }
+.dt-barra { height: 9px; border-radius: 99px; background: color-mix(in srgb, var(--text) 8%, transparent); margin-top: 16px; overflow: hidden; }
+.dt-barra i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--brand), var(--mint)); transition: width .8s cubic-bezier(.2, .8, .2, 1); }
+.dt-falta { font-size: 12.5px; color: var(--muted); margin-top: 8px; }
+.dt-falta b { color: var(--text); }
+.dt-receber { margin-top: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow: hidden; }
+.dt-receber-l { display: flex; justify-content: space-between; gap: 12px; padding: 9px 14px; font-size: 12.5px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.dt-receber-l b { color: var(--text); font-weight: 650; white-space: nowrap; }
+.dt-receber-t { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; background: var(--surface-2); }
+.dt-receber-t span { font-size: 12px; font-weight: 700; color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+.dt-receber-t small { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.dt-receber-t b { font-size: 26px; font-weight: 850; color: var(--mint); letter-spacing: -.02em; }
+
+.dt-sec { margin-top: 34px; background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 22px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+.dt-sec-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
+.dt-sec-h > div:first-child { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 320px; }
+.dt-sec-h b { font-size: 17px; font-weight: 700; color: var(--text); letter-spacing: -.01em; }
+.dt-sec-h span { font-size: 13px; color: var(--muted); line-height: 1.45; }
+
+.dt-tab { border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.dt-tab-cab, .dt-tab-l { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr) auto; align-items: center; gap: 12px; padding: 11px 16px; }
+.dt-tab-cab { background: var(--surface-2); font-size: 11px; font-weight: 700; color: var(--faint); text-transform: uppercase; letter-spacing: .05em; }
+.dt-tab-cab span:last-child { text-align: right; }
+.dt-tab-l { border-top: 1px solid var(--line); font-size: 14px; }
+.dt-tab-l.tem { background: var(--brand-soft); }
+.dt-tab-v { font-weight: 600; color: var(--text); }
+.dt-tab-r { font-size: 16px; font-weight: 800; color: var(--text); text-align: right; letter-spacing: -.01em; }
+.dt-tab-l.tem .dt-tab-r { color: var(--brand-soft-ink); }
+.dt-tab-quem { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.dt-tab-quem i { font-style: normal; font-size: 11.5px; font-weight: 650; padding: 2px 9px; border-radius: 99px; background: var(--card); color: var(--brand-soft-ink); border: 1px solid color-mix(in srgb, var(--brand) 30%, var(--line)); }
+.dt-tab-quem i.eu { background: var(--brand); color: #fff; border-color: var(--brand); }
+
+.dt-premios { display: flex; gap: 6px; flex-wrap: wrap; }
+.dt-pr { font-size: 12px; font-weight: 700; padding: 5px 11px; border-radius: 99px; white-space: nowrap; }
+.dt-pr.p1 { background: rgba(245, 158, 11, .16); color: #b45309; }
+.dt-pr.p2 { background: rgba(148, 163, 184, .2); color: var(--text); }
+.dt-pr.p3 { background: rgba(194, 120, 72, .16); color: #9a5a2f; }
+.dt-semanas { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 12px; }
+.dt-sem { border: 1px solid var(--line); border-radius: 16px; padding: 14px; background: var(--card); }
+.dt-sem.andamento { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+.dt-sem.futura { opacity: .55; }
+.dt-sem-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 10px; }
+.dt-sem-h > div { display: flex; flex-direction: column; }
+.dt-sem-h b { font-size: 14.5px; color: var(--text); }
+.dt-sem-h span { font-size: 11.5px; color: var(--faint); }
+.dt-st { font-style: normal; font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: var(--surface-2); color: var(--muted); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.dt-st.andamento { background: var(--brand-soft); color: var(--brand-soft-ink); }
+.dt-pulso { width: 7px; height: 7px; border-radius: 50%; background: var(--brand); animation: dtPulso 1.6s infinite; }
+@keyframes dtPulso { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 55%, transparent); } 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+.dt-pod { display: flex; align-items: center; gap: 9px; padding: 8px 9px; border-radius: 11px; margin-top: 5px; }
+.dt-pod.l1 { background: rgba(245, 158, 11, .1); }
+.dt-pod.l2 { background: rgba(148, 163, 184, .1); }
+.dt-pod.l3 { background: rgba(194, 120, 72, .08); }
+.dt-pod-n { width: 22px; font-size: 12.5px; font-weight: 800; color: var(--muted); flex: none; }
+.dt-pod.l1 .dt-pod-n { color: #d97706; }
+.dt-pod-nome { flex: 1; min-width: 0; font-size: 13px; font-weight: 650; color: var(--text); display: flex; flex-direction: column; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dt-pod-nome small { font-size: 11px; font-weight: 500; color: var(--faint); }
+.dt-pod.vazio .dt-pod-nome { color: var(--faint); font-weight: 500; }
+.dt-pod-pr { font-size: 12.5px; font-weight: 800; color: var(--mint); white-space: nowrap; }
+.dt-pod.vazio .dt-pod-pr { color: var(--faint); font-weight: 600; }
+.dt-av { border-radius: 50%; object-fit: cover; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.dt-av-l { background: linear-gradient(135deg, #F26522, #16a34a); color: #fff; font-weight: 700; }
+.dt-av-v { border: 1.5px dashed var(--line); color: var(--faint); font-size: 12px; font-weight: 700; }
+
+.dt-minhas { display: grid; gap: 8px; margin-bottom: 24px; }
+.dt-minha { display: grid; grid-template-columns: minmax(110px, 1fr) minmax(110px, 1fr) minmax(110px, 1fr); align-items: center; gap: 10px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.dt-minha > div:first-child { display: flex; flex-direction: column; }
+.dt-minha b { font-size: 13.5px; color: var(--text); }
+.dt-minha span { font-size: 11.5px; color: var(--faint); }
+.dt-minha-v { font-size: 15px; font-weight: 700; color: var(--text); display: flex; flex-direction: column; }
+.dt-minha-v small { font-size: 11px; font-weight: 500; color: var(--faint); }
+.dt-minha-p { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.dt-minha.premio { border-color: rgba(245, 158, 11, .45); background: rgba(245, 158, 11, .06); }
+.dt-minha.premio .dt-minha-p b { color: #d97706; }
+.dt-minha.premio .dt-minha-p span { color: var(--mint); font-weight: 700; }
+.dt-minha.futura { opacity: .5; }
+.dt-minha.andamento { border-color: var(--brand); }
+@media (max-width: 560px) {
+  .dt-sec { padding: 16px 14px; border-radius: 16px; }
+  .dt-tab-cab, .dt-tab-l { padding: 10px 12px; gap: 8px; }
+  .dt-tab-l { font-size: 13px; }
+  .dt-tab-r { white-space: nowrap; }
+  .dt-tab-r { font-size: 14.5px; }
+  .dt-minha { grid-template-columns: 1fr 1fr; }
+  .dt-minha-p { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; }
+  .dt-tab-cab, .dt-tab-l { grid-template-columns: minmax(0, 1fr) auto; }
+  .dt-tab-quem { grid-column: 1 / -1; order: 3; }
+  .dt-tab-cab span:nth-child(2) { display: none; }
+  .dt-valor { font-size: 30px; }
+}

@@ -5618,6 +5618,60 @@ export function instalarCanalOficial({ versaoConversa, app, getDb, saveDB, saveS
   }
   const mesMenos = (mes, k) => { let p = mes.split("-").map(Number), a = p[0], m = p[1] - k; while (m <= 0) { m += 12; a -= 1; } return a + "-" + String(m).padStart(2, "0"); };
 
+  /* ---- v2.10 · DE DEZEMBRO/2026 EM DIANTE: comissão por TABELA ----
+     Vendeu X no mês → recebe Y (sem faixa, sem pontos, sem percentual).
+     + disputa semanal: 1º R$ 300, 2º R$ 200, 3º R$ 150 em cada uma das 4 semanas do mês.
+     Novembro pra trás continua EXATAMENTE como era (faixa, pontos e %). */
+  const PLANO_TABELA_DESDE = "2026-12";
+  const TABELA_COMISSAO = [
+    { min: 120000, recebe: 10000 },
+    { min: 100000, recebe: 8000 },
+    { min: 80000, recebe: 6500 },
+    { min: 60000, recebe: 5500 },
+    { min: 50000, recebe: 4500 },
+    { min: 35000, recebe: 3250 },
+    { min: 0, recebe: 2750 },
+  ];
+  const PREMIO_SEMANA = [300, 200, 150];
+  const usaTabela = (mes) => String(mes || "") >= PLANO_TABELA_DESDE;
+  function nivelTabela(receita) {
+    const r = Number(receita) || 0;
+    const i = TABELA_COMISSAO.findIndex((t) => r >= t.min);
+    const atual = TABELA_COMISSAO[i < 0 ? TABELA_COMISSAO.length - 1 : i], prox = i > 0 ? TABELA_COMISSAO[i - 1] : null;
+    return { min: atual.min, recebe: atual.recebe, proximo: prox ? { min: prox.min, recebe: prox.recebe, falta: Math.round((prox.min - r) * 100) / 100 } : null };
+  }
+  // disputa semanal: as mesmas 4 semanas do Desempenho (1–7, 8–14, 15–21, 22 até o fim).
+  // Calculado na hora: a semana em andamento é PARCIAL — se alguém passar, o prêmio muda de dono.
+  function disputaSemanal(mes, lista, vendas) {
+    const agora = Date.now();
+    const quem = lista.filter((x) => x.comissao.regra === "vendedor" && !x.oculto && x.pessoaId);
+    const semanas = semanasDoMes(mes).map((s) => {
+      const status = s.ini > agora ? "futura" : s.fim < agora ? "encerrada" : "andamento";
+      const todos = status === "futura" ? [] : quem.map((x) => {
+        const vs = vendas.filter((v) => v.pessoaId === x.pessoaId && v.data >= s.ini && v.data <= s.fim);
+        return {
+          id: x.id, nome: x.nome, foto: x.foto || "",
+          valor: Math.round(vs.reduce((t, v) => t + (Number(v.valor) || 0), 0) * 100) / 100,
+          qtd: vs.length,
+          // desempate: quem chegou primeiro no valor (hora da última venda da semana)
+          chegou: vs.reduce((m, v) => Math.max(m, Number(v.criadoEm) || Number(v.data) || 0), 0),
+        };
+      }).filter((p) => p.valor > 0).sort((a, b) => b.valor - a.valor || b.qtd - a.qtd || a.chegou - b.chegou);
+      const podio = todos.slice(0, PREMIO_SEMANA.length).map((p, k) => ({ id: p.id, nome: p.nome, foto: p.foto, valor: p.valor, qtd: p.qtd, lugar: k + 1, premio: PREMIO_SEMANA[k] }));
+      return { n: s.n, dias: s.dias, ini: s.ini, fim: s.fim, status, parcial: status === "andamento", podio, todos };
+    });
+    lista.forEach((x) => {
+      const c = x.comissao;
+      c.premios = []; c.premiosTotal = 0;
+      x.semanasTabela = semanas.map((s) => {
+        const meu = s.todos.find((p) => p.id === x.id), pod = s.podio.find((p) => p.id === x.id);
+        if (pod) { c.premios.push({ semana: s.n, dias: s.dias, lugar: pod.lugar, valor: pod.premio, parcial: s.parcial }); c.premiosTotal += pod.premio; }
+        return { n: s.n, dias: s.dias, status: s.status, valor: meu ? meu.valor : 0, qtd: meu ? meu.qtd : 0, lugar: pod ? pod.lugar : null, premio: pod ? pod.premio : 0 };
+      });
+    });
+    return semanas.map((s) => ({ n: s.n, dias: s.dias, status: s.status, parcial: s.parcial, podio: s.podio }));
+  }
+
   function desempenhoDoMes(mes) {
     const vd = lerVendasArquivo();
     const vendas = vd.lista || [], pessoas = vd.pessoas || [], metasMes = vd.metasMes || {};
@@ -5635,9 +5689,10 @@ export function instalarCanalOficial({ versaoConversa, app, getDb, saveDB, saveS
       const leadsMes = leads.filter((l) => l.vendedorId === u.id && l.criadoEm && mesDesempenho(l.criadoEm) === mes);
       const qtdLeads = leadsMes.length;
       const conversao = qtdLeads ? (qtdVendas / qtdLeads) * 100 : 0;
-      const pontos = pontosMes(u.id, pes, mes, vendas, leads);
+      const tabela = usaTabela(mes);
+      const pontos = tabela ? { total: 0, semanas: [] } : pontosMes(u.id, pes, mes, vendas, leads);
       const faixa = u.faixa || "branca";
-      const mf = metaFaixa(faixa);
+      const mf = tabela ? null : metaFaixa(faixa);
       let mesesSeguidos = 0;
       if (mf) {
         for (let k = 0; k < 6; k++) {
@@ -5653,13 +5708,18 @@ export function instalarCanalOficial({ versaoConversa, app, getDb, saveDB, saveS
         conversao: Math.round(conversao * 100) / 100,
         meta: metaVendedorMes(pes, mes, metasMes),
         pontos: pontos.total, semanas: pontos.semanas, bonus: bonusPontos(pontos.total),
-        comissao: (() => { const convExib = Math.round(conversao * 10) / 10; const c = calcularComissao(regraComissao(u), receita, convExib); return { pct: c.pct, valor: Math.round(c.valor * 100) / 100, regra: c.regra }; })(),
+        comissao: (() => {
+          if (tabela && regraComissao(u) === "vendedor") { const n = nivelTabela(receita); return { plano: "tabela", pct: 0, valor: n.recebe, regra: "vendedor", nivel: n }; }
+          const convExib = Math.round(conversao * 10) / 10; const c = calcularComissao(regraComissao(u), receita, convExib); return { pct: c.pct, valor: Math.round(c.valor * 100) / 100, regra: c.regra };
+        })(),
         comissaoConfig: { regra: regraComissao(u), lideranca: u.comissaoLideranca || null },
         faixaMeta: mf ? { proxima: mf.proxima, pontos: mf.pontos, meses: mf.meses, mesesSeguidos } : null,
       };
     });
+    // dez/2026 em diante: prêmio da disputa semanal (1º, 2º e 3º de cada semana)
+    const semanal = usaTabela(mes) ? disputaSemanal(mes, lista, vendas) : null;
     // Liderança: X% do que o time vendeu no mês (quem comissiona como vendedor e não está
-    // oculto), sem as vendas do próprio líder. "total" = própria + liderança.
+    // oculto), sem as vendas do próprio líder. "total" = própria + liderança (+ prêmios semanais).
     const baseTime = lista.filter((x) => x.comissao.regra === "vendedor" && !x.oculto).reduce((s, x) => s + (x.receita || 0), 0);
     lista.forEach((x, i) => {
       const l = liderancaNoMes(usuarios[i], mes), c = x.comissao;
@@ -5669,8 +5729,9 @@ export function instalarCanalOficial({ versaoConversa, app, getDb, saveDB, saveS
         const base = Math.max(0, baseTime - proprio), pct = Number(l.pct);
         c.lideranca = { pct, base: Math.round(base * 100) / 100, valor: Math.round(base * pct) / 100, desde: l.desde || null };
       }
-      c.total = Math.round((c.valor + (c.lideranca ? c.lideranca.valor : 0)) * 100) / 100;
+      c.total = Math.round((c.valor + (c.lideranca ? c.lideranca.valor : 0) + (c.premiosTotal || 0)) * 100) / 100;
     });
+    lista.semanal = semanal;
     return lista;
   }
 
@@ -5706,7 +5767,10 @@ export function instalarCanalOficial({ versaoConversa, app, getDb, saveDB, saveS
         valor: Math.round(totalVendedores * 0.01 * 100) / 100,
       };
     }
-    res.json({ mes, cargos: CARGOS, faixas: FAIXAS, proxCargo: PROX_CARGO, semanasNoMes: semanasDoMes(mes).length, vendedores: lista, souGerente, qtdOcultos, pessoasVendas, unidade, gestao });
+    const tabela = usaTabela(mes);
+    res.json({ mes, cargos: CARGOS, faixas: FAIXAS, proxCargo: PROX_CARGO, semanasNoMes: semanasDoMes(mes).length, vendedores: lista, souGerente, qtdOcultos, pessoasVendas, unidade, gestao,
+      plano: tabela ? "tabela" : "faixas",
+      tabela: tabela ? TABELA_COMISSAO : null, premiosSemana: tabela ? PREMIO_SEMANA : null, semanal: todosMes.semanal || null });
   });
 
   // gerente liga um usuário à "pessoa" das Vendas (resolve quando o nome do login é diferente do das vendas)

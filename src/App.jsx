@@ -478,7 +478,7 @@ export default function App() {
     baseleads: { t: "Leads da base", s: "Base de leads distribuída por vendedor — com rendimento e disparo reservado" },
     agenda: { t: "Agenda", s: "Reuniões, ligações e visitas com os clientes — integrada ao Google Agenda" },
     vendas: { t: "Vendas", s: "Metas, ranking e todas as vendas do time" },
-    desempenho: { t: "Desempenho", s: "Métricas, cargo, faixa e progresso de cada vendedor" },
+    desempenho: { t: "Desempenho", s: "Métricas e comissão de cada vendedor" },
     sistema: { t: "Sistema", s: "Controle dos módulos entregues — visível só pra você (dono)" },
     minhasSolicitacoes: { t: "Minhas solicitações", s: "Acompanhe seus pedidos ao suporte" },
     solicitacoes: { t: "Solicitações de suporte", s: "Pedidos de ajuda dos vendedores e análise" },
@@ -7720,6 +7720,119 @@ function AnaliseIAVendedor({ showToast, isGer = true }) {
 const regraComDe = (v) => (v.comissao && v.comissao.regra) || (v.role === "gerente" ? "gerente" : "vendedor");
 const aReceber = (v) => (v.comissao ? (v.comissao.total != null ? v.comissao.total : v.comissao.valor) || 0 : 0);
 
+// v2.10 — de dezembro/2026 em diante a comissão é pela TABELA (vendeu X no mês, recebe Y)
+// + disputa semanal (1º, 2º e 3º de cada semana). Novembro pra trás continua com faixa/pontos.
+const ehTabela = (v) => !!(v && v.comissao && v.comissao.plano === "tabela" && v.comissao.nivel);
+const fmtMilD = (n) => "R$ " + ((Number(n) || 0) / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + " mil";
+function rotuloNivel(min, tabela) {
+  if (min > 0) return fmtMilD(min) + " ou mais";
+  const acima = (tabela || []).filter((t) => t.min > 0).map((t) => t.min);
+  return acima.length ? "Abaixo de " + fmtMilD(Math.min.apply(null, acima)) : "Qualquer valor";
+}
+function AvMini({ p, tam = 30 }) {
+  return p && p.foto
+    ? <img src={p.foto} alt="" className="dt-av" style={{ width: tam, height: tam }} />
+    : <span className="dt-av dt-av-l" style={{ width: tam, height: tam, fontSize: Math.round(tam * 0.42) }}>{String((p && p.nome) || "?").slice(0, 1).toUpperCase()}</span>;
+}
+// o "quanto recebe" do cartão: valor da tabela + barra até o próximo degrau
+function HeroTabela({ v, grande }) {
+  const n = v.comissao.nivel, prox = n.proximo;
+  const pct = prox ? Math.max(3, Math.min(100, ((v.receita - n.min) / Math.max(1, prox.min - n.min)) * 100)) : 100;
+  return (
+    <div className={"dt-hero" + (grande ? " grande" : "")}>
+      <div className="dt-hero-top">
+        <div>
+          <div className="dt-rot">Pela tabela, recebe</div>
+          <div className="dt-valor">{fmtMoneyD(n.recebe)}</div>
+          <div className="dt-sub">vendeu {fmtMoneyD(v.receita)} no mês</div>
+        </div>
+        {!prox && <span className="dt-topo">Topo da tabela 🏆</span>}
+      </div>
+      {prox && <>
+        <div className="dt-barra"><i style={{ width: pct + "%" }} /></div>
+        <div className="dt-falta">Faltam <b>{fmtMoneyD(prox.falta)}</b> em vendas pra subir pra <b>{fmtMoneyD(prox.recebe)}</b></div>
+      </>}
+    </div>
+  );
+}
+// soma que aparece no cartão e no detalhe: tabela + prêmios + liderança = a receber
+function ReceberTabela({ v }) {
+  const c = v.comissao, prs = c.premios || [];
+  const temParcial = prs.some((p) => p.parcial);
+  return (
+    <div className="dt-receber">
+      <div className="dt-receber-l"><span>Tabela (vendeu {fmtMoneyD(v.receita)})</span><b>{fmtMoneyD(c.valor)}</b></div>
+      {prs.length > 0 && (
+        <div className="dt-receber-l"><span>Disputa semanal · {prs.map((p) => p.lugar + "º na semana " + p.semana + (p.parcial ? " (parcial)" : "")).join(", ")}</span><b>+ {fmtMoneyD(c.premiosTotal)}</b></div>
+      )}
+      {c.lideranca && (
+        <div className="dt-receber-l"><span>Liderança · {fmtPctD(c.lideranca.pct)} do time ({fmtMoneyD(c.lideranca.base)})</span><b>+ {fmtMoneyD(c.lideranca.valor)}</b></div>
+      )}
+      <div className="dt-receber-t"><span>A receber{temParcial ? <small> · inclui prêmio parcial da semana</small> : null}</span><b>{fmtMoneyD(aReceber(v))}</b></div>
+    </div>
+  );
+}
+// a tabela, visível pra todo mundo, mostrando em que degrau cada um está
+function TabelaComissao({ tabela, vends, souGerente }) {
+  const sozinho = !souGerente && vends.length === 1;
+  return (
+    <section className="dt-sec">
+      <div className="dt-sec-h">
+        <div><b>Tabela de comissão</b><span>Quanto mais vende no mês, mais recebe. Vale de dezembro/2026 em diante.</span></div>
+      </div>
+      <div className="dt-tab">
+        <div className="dt-tab-cab"><span>Vendas no mês</span><span /><span>Recebe</span></div>
+        {tabela.map((t) => {
+          const q = vends.filter((v) => ehTabela(v) && v.comissao.nivel.min === t.min);
+          return (
+            <div key={t.min} className={"dt-tab-l" + (q.length ? " tem" : "")}>
+              <span className="dt-tab-v">{rotuloNivel(t.min, tabela)}</span>
+              <span className="dt-tab-quem">
+                {sozinho ? (q.length ? <i className="eu">Você está aqui</i> : null)
+                  : q.map((v) => <i key={v.id} title={v.nome + " · " + fmtMoneyD(v.receita)}>{String(v.nome || "").split(" ")[0]}</i>)}
+              </span>
+              <b className="dt-tab-r">{fmtMoneyD(t.recebe)}</b>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+// disputa semanal: 1º, 2º e 3º de cada semana (a semana em andamento é parcial)
+function DisputaSemanal({ semanal, premios }) {
+  const stTxt = { andamento: "Parcial · ao vivo", encerrada: "Encerrada", futura: "Ainda não começou" };
+  return (
+    <section className="dt-sec">
+      <div className="dt-sec-h">
+        <div><b>Disputa semanal</b><span>Os 3 que mais vendem em cada semana ganham prêmio. Na semana em andamento o resultado é parcial: se alguém passar, o prêmio muda de dono na hora.</span></div>
+        <div className="dt-premios">{premios.map((p, i) => <span key={i} className={"dt-pr p" + (i + 1)}>{i + 1}º lugar · {fmtMoneyD(p)}</span>)}</div>
+      </div>
+      <div className="dt-semanas">
+        {semanal.map((s) => (
+          <div key={s.n} className={"dt-sem " + s.status}>
+            <div className="dt-sem-h">
+              <div><b>Semana {s.n}</b><span>dias {s.dias}</span></div>
+              <em className={"dt-st " + s.status}>{s.status === "andamento" && <i className="dt-pulso" />}{stTxt[s.status]}</em>
+            </div>
+            {premios.map((pr, k) => {
+              const p = s.podio.find((x) => x.lugar === k + 1);
+              return (
+                <div key={k} className={"dt-pod l" + (k + 1) + (p ? "" : " vazio")}>
+                  <span className="dt-pod-n">{k + 1}º</span>
+                  {p ? <AvMini p={p} tam={30} /> : <span className="dt-av dt-av-v" style={{ width: 30, height: 30 }}>?</span>}
+                  <span className="dt-pod-nome">{p ? p.nome : s.status === "futura" ? "—" : "Em disputa"}{p && <small title={p.qtd + (p.qtd === 1 ? " venda" : " vendas") + " na semana"}>{dinheiroCurto(p.valor)} vendidos</small>}</span>
+                  <b className="dt-pod-pr">{p ? "+" : ""}{fmtMoneyD(p ? p.premio : pr)}</b>
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function Desempenho({ showToast, isGer = true, ehLider = false }) {
   const [dados, setDados] = useState(null);
   const [mes, setMes] = useState("");
@@ -7746,25 +7859,29 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
           <div style="font-size:11px;color:#5f6b7a;text-align:right">Mês ${esc(mesLabel)}<br>Emitido em ${esc(new Date().toLocaleString("pt-BR"))}</div></div>
         <div style="background:#f4f6f8;border:1px solid #e6e8ee;border-radius:12px;padding:14px 16px;margin-bottom:18px">
           <div style="font-weight:700;font-size:17px">${esc(v.nome)}</div>
-          <div style="color:#5f6b7a;margin-top:3px;font-size:13px">${ehGer ? "Gerente · vendas próprias" : esc(cargoNome || "") + (faixaNome ? " · Faixa " + esc(faixaNome) : "")}</div>
+          <div style="color:#5f6b7a;margin-top:3px;font-size:13px">${ehGer ? "Gerente · vendas próprias" : ehTabela(v) ? "Comissão pela tabela" + (lid ? " · líder de vendas" : "") : esc(cargoNome || "") + (faixaNome ? " · Faixa " + esc(faixaNome) : "")}</div>
         </div>
         <table style="width:100%;border-collapse:collapse;margin-bottom:18px">
           ${linha("Faturamento (receita)", money(v.receita))}
           ${linha("Taxa de conversão", pct(v.conversao))}
           ${linha("Vendas no mês", String(v.vendas || 0))}
           ${linha("Ticket médio", money(v.ticket))}
-          ${ehGer ? "" : linha("Pontos no mês", String(v.pontos || 0))}
+          ${ehGer || ehTabela(v) ? "" : linha("Pontos no mês", String(v.pontos || 0))}
         </table>
-        ${lid ? `<table style="width:100%;border-collapse:collapse;margin-bottom:14px">
+        ${ehTabela(v) ? `<table style="width:100%;border-collapse:collapse;margin-bottom:14px">
+          ${linha("Tabela · vendeu " + money(v.receita) + " no mês", money(com.valor))}
+          ${(com.premios || []).map((p) => linha("Disputa semanal · " + p.lugar + "º lugar na semana " + p.semana + " (dias " + esc(p.dias) + ")" + (p.parcial ? " · parcial" : ""), money(p.valor))).join("")}
+          ${lid ? linha("Liderança · " + pct(lid.pct) + " sobre " + money(lid.base) + " vendidos pelo time (sem as vendas dele)", money(lid.valor)) : ""}
+        </table>` : lid ? `<table style="width:100%;border-collapse:collapse;margin-bottom:14px">
           ${linha("Comissão sobre as próprias vendas · " + pct(com.pct) + " sobre " + money(v.receita), money(com.valor))}
           ${linha("Liderança · " + pct(lid.pct) + " sobre " + money(lid.base) + " vendidos pelo time (sem as vendas dele)", money(lid.valor))}
         </table>` : ""}
         <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:14px;padding:18px 20px;display:flex;justify-content:space-between;align-items:center">
           <div><div style="font-size:12px;color:#5f6b7a;font-weight:700;text-transform:uppercase;letter-spacing:.04em">Comissão a receber</div>
-          <div style="font-size:12px;color:#5f6b7a;margin-top:3px">${lid ? "própria + liderança" : pct(com.pct) + " sobre " + money(v.receita) + (com.regra === "gerente" ? " · gerente (1% fixo)" : "")}</div></div>
+          <div style="font-size:12px;color:#5f6b7a;margin-top:3px">${ehTabela(v) ? "tabela" + ((com.premios || []).length ? " + prêmios semanais" : "") + (lid ? " + liderança" : "") : lid ? "própria + liderança" : pct(com.pct) + " sobre " + money(v.receita) + (com.regra === "gerente" ? " · gerente (1% fixo)" : "")}</div></div>
           <div style="font-size:30px;font-weight:850;color:#16a34a;letter-spacing:-.02em">${money(aReceber(v))}</div>
         </div>
-        <div style="text-align:center;color:#aab2bd;font-size:10px;margin-top:24px;border-top:1px solid #eee;padding-top:10px">Instructiva · Sistema Comercial — comissão calculada pela Política Comercial (faturamento + conversão)</div>
+        <div style="text-align:center;color:#aab2bd;font-size:10px;margin-top:24px;border-top:1px solid #eee;padding-top:10px">Instructiva · Sistema Comercial — ${ehTabela(v) ? "comissão pela tabela (vendeu X no mês, recebe Y) + disputa semanal" : "comissão calculada pela Política Comercial (faturamento + conversão)"}</div>
       </div>`;
       const holder = document.createElement("div");
       holder.style.position = "fixed"; holder.style.left = "-9999px"; holder.style.top = "0";
@@ -7794,7 +7911,9 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
       const linhas = lista.map((v) => {
         const c = v.comissao || { pct: 0, valor: 0 };
         const selo = c.lideranca ? "líder" : regraComDe(v) === "gerente" ? "gerente" : "";
-        return `<tr>${td(esc(v.nome) + (selo ? " <span style='color:#5f6b7a;font-size:11px'>· " + selo + "</span>" : ""))}${td(money(v.receita), true)}${td(pctf(v.conversao), true)}${td(String(v.vendas || 0), true)}${td(pctf(c.pct) + (c.lideranca ? " <span style='color:#5f6b7a;font-size:11px'>+ " + pctf(c.lideranca.pct) + " time</span>" : ""), true)}${td(money(aReceber(v)), true, true)}</tr>`;
+        const regraTxt = ehTabela(v) ? "tabela " + money(c.valor) + ((c.premiosTotal || 0) > 0 ? " <span style='color:#5f6b7a;font-size:11px'>+ " + money(c.premiosTotal) + " semana</span>" : "")
+          : pctf(c.pct);
+        return `<tr>${td(esc(v.nome) + (selo ? " <span style='color:#5f6b7a;font-size:11px'>· " + selo + "</span>" : ""))}${td(money(v.receita), true)}${td(pctf(v.conversao), true)}${td(String(v.vendas || 0), true)}${td(regraTxt + (c.lideranca ? " <span style='color:#5f6b7a;font-size:11px'>+ " + pctf(c.lideranca.pct) + " time</span>" : ""), true)}${td(money(aReceber(v)), true, true)}</tr>`;
       }).join("");
       const html = `<div style="width:760px;padding:30px;font-family:Inter,Arial,sans-serif;background:#fff;color:#0b1220">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #F26522;padding-bottom:14px;margin-bottom:18px">
@@ -7802,7 +7921,7 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
           <div style="font-size:15px;font-weight:700;margin-top:8px">Desempenho e comissões do time${gestao && gestao.unidade ? " · " + esc(gestao.unidade.charAt(0).toUpperCase() + gestao.unidade.slice(1)) : ""}</div></div>
           <div style="font-size:11px;color:#5f6b7a;text-align:right">Mês ${esc(mesLabel)}<br>Emitido em ${esc(new Date().toLocaleString("pt-BR"))}</div></div>
         <table style="width:100%;border-collapse:collapse;margin-bottom:16px">
-          <thead><tr>${th("Nome")}${th("Receita", true)}${th("Conversão", true)}${th("Vendas", true)}${th("Comissão %", true)}${th("A receber", true)}</tr></thead>
+          <thead><tr>${th("Nome")}${th("Receita", true)}${th("Conversão", true)}${th("Vendas", true)}${th(dados && dados.plano === "tabela" ? "Comissão" : "Comissão %", true)}${th("A receber", true)}</tr></thead>
           <tbody>${linhas}</tbody>
           <tfoot><tr style="border-top:2px solid #e6e8ee">${td("<b>TOTAL</b>")}${td("<b>" + money(totReceita) + "</b>", true)}${td("", true)}${td("<b>" + totVendas + "</b>", true)}${td("", true)}${td("<b style='color:#16a34a'>" + money(totComissao) + "</b>", true)}</tr></tfoot>
         </table>
@@ -7810,7 +7929,7 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
           <div style="font-weight:800;font-size:15px;letter-spacing:.02em;color:#0b1220">${esc(gestao.nome)} · 1% DAS VENDAS DA UNIDADE<div style="font-size:11px;font-weight:600;color:#5f6b7a;text-transform:none;margin-top:3px">1% de ${money(gestao.baseVendas)} vendidos pelos vendedores${gestao.unidade ? " em " + esc(gestao.unidade.charAt(0).toUpperCase() + gestao.unidade.slice(1)) : ""}</div></div>
           <div style="font-weight:850;font-size:24px;color:#16a34a;letter-spacing:-.01em">${money(gestao.valor)}</div>
         </div>` : ""}
-        <div style="text-align:center;color:#aab2bd;font-size:10px;margin-top:20px;border-top:1px solid #eee;padding-top:10px">Instructiva · Sistema Comercial — comissão pela Política Comercial (faturamento + conversão)${gestao ? " · gestão = 1% do total vendido pelos vendedores da unidade" : ""}${lista.some((v) => regraComDe(v) === "gerente") ? " · gerente = 1% fixo sobre as próprias vendas" : ""}${lideres.length ? " · líder = comissão de vendedor + " + lideres.map((v) => esc(v.nome.split(" ")[0]) + " " + pctf(v.comissao.lideranca.pct) + " de " + money(v.comissao.lideranca.base)).join(", ") + " vendidos pelo time (sem as vendas dele)" : ""}</div>
+        <div style="text-align:center;color:#aab2bd;font-size:10px;margin-top:20px;border-top:1px solid #eee;padding-top:10px">Instructiva · Sistema Comercial — ${dados && dados.plano === "tabela" ? "comissão pela tabela (vendeu X no mês, recebe Y) + disputa semanal (1º, 2º e 3º de cada semana)" : "comissão pela Política Comercial (faturamento + conversão)"}${gestao ? " · gestão = 1% do total vendido pelos vendedores da unidade" : ""}${lista.some((v) => regraComDe(v) === "gerente") ? " · gerente = 1% fixo sobre as próprias vendas" : ""}${lideres.length ? " · líder = comissão de vendedor + " + lideres.map((v) => esc(v.nome.split(" ")[0]) + " " + pctf(v.comissao.lideranca.pct) + " de " + money(v.comissao.lideranca.base)).join(", ") + " vendidos pelo time (sem as vendas dele)" : ""}</div>
       </div>`;
       const holder = document.createElement("div");
       holder.style.position = "fixed"; holder.style.left = "-9999px"; holder.style.top = "0";
@@ -7866,7 +7985,7 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
       <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", flexWrap: "wrap", gap: 12, marginBottom: 22 }}>
         <div>
           <div style={{ fontSize: 22, fontWeight: 700, color: DES.ink, letterSpacing: "-.01em" }}>Desempenho do time</div>
-          <div style={{ fontSize: 13, color: DES.mut, marginTop: 2 }}>Meta de 10 pontos por semana · bônus do mês ao passar de 28, 36 e 40 pontos</div>
+          <div style={{ fontSize: 13, color: DES.mut, marginTop: 2 }}>{dados.plano === "tabela" ? "Vendeu no mês, recebe pela tabela · prêmio semanal para os 3 primeiros" : "Meta de 10 pontos por semana · bônus do mês ao passar de 28, 36 e 40 pontos"}</div>
         </div>
         <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
           {dados.souGerente && (
@@ -7921,13 +8040,14 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
                   {v.foto ? <img src={v.foto} alt="" style={{ width: 46, height: 46, borderRadius: "50%", objectFit: "cover" }} /> : <div style={{ width: 46, height: 46, borderRadius: "50%", background: "linear-gradient(135deg,#F26522,#16a34a)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 18 }}>{(v.nome || "?").slice(0, 1).toUpperCase()}</div>}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 700, fontSize: 16.5, color: DES.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{v.nome}{v.comissao && v.comissao.lideranca && <span className="of-vend-ger">Líder</span>}{v.oculto ? " · oculto" : ""}</div>
-                    <div style={{ fontSize: 12.5, color: DES.mut, marginTop: 2 }}>{cargo.nome}</div>
+                    <div style={{ fontSize: 12.5, color: DES.mut, marginTop: 2 }}>{ehTabela(v) ? "Comissão pela tabela" : cargo.nome}</div>
                   </div>
                   {dados.souGerente && <div style={{ fontSize: 12, fontWeight: 800, color: top ? "#fff" : DES.mut, background: top ? "linear-gradient(135deg,#f59e0b,#F26522)" : DES.bg, border: top ? "none" : "1px solid " + DES.line, borderRadius: 20, padding: "3px 11px", whiteSpace: "nowrap" }}>{top ? "🏆 1º" : idx + 1 + "º"}</div>}
                 </div>
 
-                {/* HERO: anel de pontos + cinturão */}
-                <div style={{ display: "flex", alignItems: "center", gap: 18, background: top ? "var(--surface-2)" : DES.bg, borderRadius: 16, padding: "18px 20px", marginBottom: 18 }}>
+                {ehTabela(v) && <HeroTabela v={v} />}
+                {/* HERO: anel de pontos + cinturão (meses até nov/2026) */}
+                {!ehTabela(v) && <div style={{ display: "flex", alignItems: "center", gap: 18, background: top ? "var(--surface-2)" : DES.bg, borderRadius: 16, padding: "18px 20px", marginBottom: 18 }}>
                   <AnelPontos pct={anelPct} cor={anelCor} dentro={<><span style={{ fontSize: 27, fontWeight: 800, color: DES.ink, letterSpacing: "-.02em" }}>{v.pontos}</span><span style={{ fontSize: 11, color: DES.mut2, marginTop: 2 }}>{fm ? "de " + fm.pontos : "pts"}</span></>} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <Cinturao faixa={faixa} graus={fm ? fm.mesesSeguidos : 4} />
@@ -7936,7 +8056,7 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
                         : <div style={{ fontSize: 12.5, color: DES.gold, marginTop: 1, fontWeight: 600 }}>Topo da carreira 🏆</div>}
                     {v.bonus.dinheiro > 0 && <div style={{ marginTop: 9, fontSize: 11.5, fontWeight: 700, color: DES.green, background: "var(--surface-2)", borderRadius: 20, padding: "3px 10px", display: "inline-block" }}>bônus +{v.bonus.adicional.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}% · {fmtMoneyD(v.bonus.dinheiro)}</div>}
                   </div>
-                </div>
+                </div>}
 
                 <div className="des-stats" style={{ display: "flex", borderTop: "1px solid " + DES.line, paddingTop: 16 }}>
                   <Stat label="Receita" valor={fmtMoneyD(v.receita)} />
@@ -7945,7 +8065,8 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
                   <Stat label="Ticket" valor={fmtMoneyD(v.ticket)} borda />
                 </div>
 
-                {v.comissao && (
+                {ehTabela(v) && <ReceberTabela v={v} />}
+                {v.comissao && !ehTabela(v) && (
                   <div style={{ marginTop: 16, background: "var(--surface-2)", border: "1px solid " + DES.line, borderRadius: 14, padding: "13px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                     <div>
                       <div style={{ fontSize: 12, color: DES.mut2, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".04em" }}>Comissão a receber</div>
@@ -7957,7 +8078,7 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
                 )}
 
                 <div style={{ marginTop: 16, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                  <button onClick={(e) => { e.stopPropagation(); exportarVendedorPDF(v, cargo.nome, faixa.nome); }} disabled={pdfId === v.id}
+                  <button onClick={(e) => { e.stopPropagation(); exportarVendedorPDF(v, ehTabela(v) ? "" : cargo.nome, ehTabela(v) ? "" : faixa.nome); }} disabled={pdfId === v.id}
                     style={{ flex: "0 0 auto", border: "1px solid " + DES.line, background: "var(--card)", color: DES.ink, borderRadius: 10, padding: "8px 12px", fontSize: 12.5, fontWeight: 600, cursor: "pointer", display: "flex", alignItems: "center", gap: 6 }}>
                     {pdfId === v.id ? "Gerando…" : "⬇ Exportar PDF"}
                   </button>
@@ -8017,6 +8138,9 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
         </div>
       )}
 
+      {dados.plano === "tabela" && dados.tabela && <TabelaComissao tabela={dados.tabela} vends={rankVends} souGerente={dados.souGerente} />}
+      {dados.plano === "tabela" && dados.semanal && <DisputaSemanal semanal={dados.semanal} premios={dados.premiosSemana || [300, 200, 150]} />}
+
       {vendDetalhe && <DetalheVendedor v={vendDetalhe} dados={dados} mes={mes} isGer={dados.souGerente} showToast={showToast} onClose={() => setDetalheId(null)} onMudou={() => carregar(mes)} cargoDe={cargoDe} faixaDe={faixaDe} />}
     </div>
   );
@@ -8041,6 +8165,7 @@ function DetalheVendedor({ v, dados, mes, isGer, showToast, onClose, onMudou, ca
   const anelPct = fm ? (v.pontos / fm.pontos) * 100 : 100;
   // comissão: gerente de 1% fixo não tem plano de carreira; líder = vendedor + X% do time
   const soGer = regraComDe(v) === "gerente";
+  const tab = ehTabela(v);   // dez/2026 em diante: comissão pela tabela, sem faixa/pontos/cargo
   const cfgLid = (v.comissaoConfig && v.comissaoConfig.lideranca) || null;
   const lidPct = cfgLid ? Number(cfgLid.pct) || 0 : 0, lidDesde = (cfgLid && cfgLid.desde) || mes;
   const pctTxt = (p) => (Number(p) || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 }) + "%";
@@ -8060,7 +8185,7 @@ function DetalheVendedor({ v, dados, mes, isGer, showToast, onClose, onMudou, ca
             {v.foto ? <img src={v.foto} alt="" style={{ width: 54, height: 54, borderRadius: "50%", objectFit: "cover" }} /> : <div style={{ width: 54, height: 54, borderRadius: "50%", background: "linear-gradient(135deg,#F26522,#16a34a)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 21 }}>{(v.nome || "?").slice(0, 1).toUpperCase()}</div>}
             <div>
               <div style={{ fontWeight: 700, fontSize: 18, color: DES.ink }}>{v.nome}</div>
-              <div style={{ fontSize: 12.5, color: DES.mut, marginTop: 2 }}>{soGer ? "Gerente · 1% fixo sobre as próprias vendas" : cargo.nome + " · base " + fmtMoneyD(cargo.salario) + "/mês" + (v.comissao && v.comissao.lideranca ? " · líder de vendas" : "")}</div>
+              <div style={{ fontSize: 12.5, color: DES.mut, marginTop: 2 }}>{soGer ? "Gerente · 1% fixo sobre as próprias vendas" : tab ? "Comissão pela tabela" + (v.comissao && v.comissao.lideranca ? " · líder de vendas" : "") : cargo.nome + " · base " + fmtMoneyD(cargo.salario) + "/mês" + (v.comissao && v.comissao.lideranca ? " · líder de vendas" : "")}</div>
             </div>
           </div>
           <button className="crm-x" onClick={onClose}>✕</button>
@@ -8069,7 +8194,7 @@ function DetalheVendedor({ v, dados, mes, isGer, showToast, onClose, onMudou, ca
         <div style={{ padding: 26 }}>
           {isGer && (
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 24, alignItems: "flex-end" }}>
-              {!soGer && <>
+              {!soGer && !tab && <>
               <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                 <span style={{ fontSize: 10, color: DES.mut2, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase" }}>Cargo</span>
                 <select className="input" value={v.cargo} onChange={(e) => mudarCargoFaixa("cargo", e.target.value)} style={{ minWidth: 190 }}>{cargos.map((c) => <option key={c.k} value={c.k}>{c.nome}</option>)}</select>
@@ -8104,7 +8229,7 @@ function DetalheVendedor({ v, dados, mes, isGer, showToast, onClose, onMudou, ca
                   <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                     <span style={rotulo}>Sobre as próprias vendas</span>
                     <select className="input" value={regraComDe(v)} onChange={(e) => salvarComissao({ regra: e.target.value })} style={{ minWidth: 230 }}>
-                      <option value="vendedor">Tabela dos vendedores (faturamento + conversão)</option>
+                      <option value="vendedor">{dados.plano === "tabela" ? "Tabela dos vendedores (vendeu X, recebe Y)" : "Tabela dos vendedores (faturamento + conversão)"}</option>
                       <option value="gerente">1% fixo de gerente</option>
                     </select>
                   </div>
@@ -8125,14 +8250,19 @@ function DetalheVendedor({ v, dados, mes, isGer, showToast, onClose, onMudou, ca
                 )}
               </div>
               <div style={{ fontSize: 12.5, color: DES.mut, marginTop: 12, lineHeight: 1.55 }}>
-                {soGer ? "Recebe 1% fixo sobre o que vende." : "Recebe pela tabela dos vendedores sobre o que vende (faturamento + conversão)."}
+                {soGer ? "Recebe 1% fixo sobre o que vende." : tab ? "Recebe pela tabela dos vendedores (vendeu X no mês, recebe Y) + prêmios da disputa semanal." : "Recebe pela tabela dos vendedores sobre o que vende (faturamento + conversão)."}
                 {lidPct > 0 && <> E mais <b style={{ color: DES.ink }}>{pctTxt(lidPct)}</b> de tudo que o time da unidade vende, sem contar as vendas dele, a partir de <b style={{ color: DES.ink }}>{mesTxt(lidDesde)}</b>.</>}
-                {v.comissao && <div style={{ marginTop: 6, color: DES.ink }}>Neste mês: <b>{fmtMoneyD(v.comissao.valor)}</b> das próprias vendas{v.comissao.lideranca ? <> + <b>{fmtMoneyD(v.comissao.lideranca.valor)}</b> de liderança ({pctTxt(v.comissao.lideranca.pct)} de {fmtMoneyD(v.comissao.lideranca.base)})</> : ""} = <b style={{ color: DES.green }}>{fmtMoneyD(aReceber(v))}</b></div>}
+                {v.comissao && <div style={{ marginTop: 6, color: DES.ink }}>Neste mês: <b>{fmtMoneyD(v.comissao.valor)}</b> {tab ? "pela tabela" : "das próprias vendas"}{tab && v.comissao.premiosTotal ? <> + <b>{fmtMoneyD(v.comissao.premiosTotal)}</b> de prêmios semanais</> : ""}{v.comissao.lideranca ? <> + <b>{fmtMoneyD(v.comissao.lideranca.valor)}</b> de liderança ({pctTxt(v.comissao.lideranca.pct)} de {fmtMoneyD(v.comissao.lideranca.base)})</> : ""} = <b style={{ color: DES.green }}>{fmtMoneyD(aReceber(v))}</b></div>}
               </div>
             </div>
           )}
 
-          {!soGer && <>
+          {tab && <>
+            <HeroTabela v={v} grande />
+            <ReceberTabela v={v} />
+            <div style={{ height: 24 }} />
+          </>}
+          {!soGer && !tab && <>
           <div style={{ display: "flex", alignItems: "center", gap: 22, background: DES.bg, borderRadius: 16, padding: "20px 22px", marginBottom: 24, flexWrap: "wrap" }}>
             <AnelPontos pct={anelPct} cor={proxF ? proxF.cor : DES.gold} size={118} stroke={10} dentro={<><span style={{ fontSize: 30, fontWeight: 800, color: DES.ink }}>{v.pontos}</span><span style={{ fontSize: 12, color: DES.mut2, marginTop: 2 }}>{fm ? "de " + fm.pontos : "pontos"}</span></>} />
             <div style={{ flex: 1, minWidth: 220 }}>
@@ -8158,7 +8288,19 @@ function DetalheVendedor({ v, dados, mes, isGer, showToast, onClose, onMudou, ca
             ))}
           </div>
 
-          {!soGer && <>
+          {tab && Array.isArray(v.semanasTabela) && <>
+          <Eyebrow>Disputa semanal</Eyebrow>
+          <div className="dt-minhas">
+            {v.semanasTabela.map((s) => (
+              <div key={s.n} className={"dt-minha " + s.status + (s.lugar ? " premio" : "")}>
+                <div><b>Semana {s.n}</b><span>dias {s.dias}</span></div>
+                <div className="dt-minha-v">{s.status === "futura" ? "—" : fmtMoneyD(s.valor)}<small>{s.status === "futura" ? "ainda não começou" : s.qtd + " " + (s.qtd === 1 ? "venda" : "vendas")}</small></div>
+                <div className="dt-minha-p">{s.lugar ? <><b>{s.lugar}º lugar</b><span>+{fmtMoneyD(s.premio)}{s.status === "andamento" ? " · parcial" : ""}</span></> : <span>{s.status === "futura" ? "" : s.status === "andamento" ? "em disputa" : "sem prêmio"}</span>}</div>
+              </div>
+            ))}
+          </div>
+          </>}
+          {!soGer && !tab && <>
           <Eyebrow>Pontuação semanal</Eyebrow>
           <div style={{ border: "1px solid " + DES.line, borderRadius: 14, overflow: "hidden" }}>
             <div style={{ overflowX: "auto" }}>
