@@ -4749,8 +4749,10 @@ function TelaMetricas({ mes, onVoltar, showToast }) {
           ) : (
             <div className="mt-lista">
               {lista.map((x, i) => {
-                const abre = aba === "cursos";
+                const abre = aba === "cursos" || Array.isArray(d.vendas);
                 const on = aberto === x.nome;
+                const campoGrupo = { cursos: "cursosG", formas: "formas", plataformas: "plataformas", parcelas: "parcelasG", indicacao: "indicacaoG", indicadores: "indicadoresG" }[aba];
+                const doGrupo = on && Array.isArray(d.vendas) && campoGrupo ? d.vendas.filter((v) => v[campoGrupo] === x.nome) : [];
                 return (
                   <div key={x.nome} className={"mt-card" + (on ? " on" : "")}>
                     <div className={"mt-linha" + (abre ? " clicavel" : "")}
@@ -4759,7 +4761,7 @@ function TelaMetricas({ mes, onVoltar, showToast }) {
                       <div className="mt-info">
                         <div className="mt-nome">
                           {x.nome}
-                          {abre && <span className="mt-abrir">{on ? "▲ fechar" : "▼ ver detalhe"}</span>}
+                          {abre && <span className="mt-abrir">{on ? "▲ fechar" : aba === "cursos" ? "▼ ver detalhe" : "▼ ver as vendas"}</span>}
                         </div>
                         <div className="mt-barra-prog"><i style={{ width: Math.max(2, (x.valor / maior) * 100) + "%" }} /></div>
                         <div className="mt-sub">{x.qtd} venda(s) · ticket {dinheiroCurto(x.ticket)} · recebido {dinheiroCurto(x.recebido)}</div>
@@ -4767,7 +4769,8 @@ function TelaMetricas({ mes, onVoltar, showToast }) {
                       <div className="mt-vl"><b>{dinheiro(x.valor)}</b><span>{pct(x.valor)}% do mês</span></div>
                     </div>
 
-                    {on && (
+                    {on && aba !== "cursos" && <VendasDoGrupo vendas={doGrupo} />}
+                    {on && aba === "cursos" && (
                       <div className="mt-detalhe">
                         {[["Como o cliente pagou", x.formas], ["Plataforma", x.plataformas], ["Quem vendeu", x.vendedores]].map(([tit, arr]) => (
                           <div key={tit} className="mt-bloco">
@@ -4783,12 +4786,37 @@ function TelaMetricas({ mes, onVoltar, showToast }) {
                         ))}
                       </div>
                     )}
+                    {on && aba === "cursos" && Array.isArray(d.vendas) && <VendasDoGrupo vendas={doGrupo} />}
                   </div>
                 );
               })}
             </div>
           )}
         </>
+      )}
+    </div>
+  );
+}
+
+// v2.10.1 — lista das vendas de um grupo das Métricas (ex.: todas as vendas no Pix), mais recente primeiro
+function VendasDoGrupo({ vendas }) {
+  const [mostrar, setMostrar] = useState(40);
+  if (!vendas.length) return <div className="mt-vendas"><div className="mt-vendas-vazio">Nenhuma venda neste grupo.</div></div>;
+  return (
+    <div className="mt-vendas">
+      <div className="mt-vendas-cab"><span>Data</span><span>Cliente · curso · vendedor</span><span>Valor</span></div>
+      {vendas.slice(0, mostrar).map((v) => (
+        <div key={v.id} className="mt-venda">
+          <span className="mt-venda-data">{new Date(v.data).toLocaleDateString("pt-BR")}</span>
+          <div className="mt-venda-info">
+            <b>{v.cliente || "—"}</b>
+            <small>{[v.curso, v.vendedor, v.formas, v.parcelas > 1 ? v.parcelas + "x" : "", v.plataformas, v.codigo ? "cód " + v.codigo : ""].filter(Boolean).join(" · ")}</small>
+          </div>
+          <div className="mt-venda-vl"><b>{dinheiro(v.valor)}</b><small>recebido {dinheiroCurto(v.recebido)}</small></div>
+        </div>
+      ))}
+      {vendas.length > mostrar && (
+        <button type="button" className="btn btn-sm mt-vendas-mais" onClick={() => setMostrar((m) => m + 60)}>Ver mais {Math.min(60, vendas.length - mostrar)} de {vendas.length - mostrar}</button>
       )}
     </div>
   );
@@ -7872,6 +7900,10 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
           ${linha("Tabela · vendeu " + money(v.receita) + " no mês", money(com.valor))}
           ${(com.premios || []).map((p) => linha("Disputa semanal · " + p.lugar + "º lugar na semana " + p.semana + " (dias " + esc(p.dias) + ")" + (p.parcial ? " · parcial" : ""), money(p.valor))).join("")}
           ${lid ? linha("Liderança · " + pct(lid.pct) + " sobre " + money(lid.base) + " vendidos pelo time (sem as vendas dele)", money(lid.valor)) : ""}
+        </table>` : (com.premios || []).length ? `<table style="width:100%;border-collapse:collapse;margin-bottom:14px">
+          ${linha("Comissão sobre as próprias vendas · " + pct(com.pct) + " sobre " + money(v.receita), money(com.valor))}
+          ${com.premios.map((p) => linha("Disputa semanal · " + p.lugar + "º lugar na semana " + p.semana + " (dias " + esc(p.dias) + ")" + (p.parcial ? " · parcial" : ""), money(p.valor))).join("")}
+          ${lid ? linha("Liderança · " + pct(lid.pct) + " sobre " + money(lid.base) + " vendidos pelo time (sem as vendas dele)", money(lid.valor)) : ""}
         </table>` : lid ? `<table style="width:100%;border-collapse:collapse;margin-bottom:14px">
           ${linha("Comissão sobre as próprias vendas · " + pct(com.pct) + " sobre " + money(v.receita), money(com.valor))}
           ${linha("Liderança · " + pct(lid.pct) + " sobre " + money(lid.base) + " vendidos pelo time (sem as vendas dele)", money(lid.valor))}
@@ -7912,7 +7944,7 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
         const c = v.comissao || { pct: 0, valor: 0 };
         const selo = c.lideranca ? "líder" : regraComDe(v) === "gerente" ? "gerente" : "";
         const regraTxt = ehTabela(v) ? "tabela " + money(c.valor) + ((c.premiosTotal || 0) > 0 ? " <span style='color:#5f6b7a;font-size:11px'>+ " + money(c.premiosTotal) + " semana</span>" : "")
-          : pctf(c.pct);
+          : pctf(c.pct) + ((c.premiosTotal || 0) > 0 ? " <span style='color:#5f6b7a;font-size:11px'>+ " + money(c.premiosTotal) + " semana</span>" : "");
         return `<tr>${td(esc(v.nome) + (selo ? " <span style='color:#5f6b7a;font-size:11px'>· " + selo + "</span>" : ""))}${td(money(v.receita), true)}${td(pctf(v.conversao), true)}${td(String(v.vendas || 0), true)}${td(regraTxt + (c.lideranca ? " <span style='color:#5f6b7a;font-size:11px'>+ " + pctf(c.lideranca.pct) + " time</span>" : ""), true)}${td(money(aReceber(v)), true, true)}</tr>`;
       }).join("");
       const html = `<div style="width:760px;padding:30px;font-family:Inter,Arial,sans-serif;background:#fff;color:#0b1220">
@@ -8094,7 +8126,7 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
         <div style={{ marginTop: rankVends.length ? 34 : 0 }}>
           <div style={{ marginBottom: 14 }}>
             <div style={{ fontSize: 17, fontWeight: 700, color: DES.ink, letterSpacing: "-.01em" }}>Gerência · vendas próprias</div>
-            <div style={{ fontSize: 13, color: DES.mut, marginTop: 2 }}>Gerentes que venderam neste mês. Ficam fora do ranking e recebem 1% fixo sobre o que venderam.</div>
+            <div style={{ fontSize: 13, color: DES.mut, marginTop: 2 }}>Gerentes que venderam neste mês. Ficam fora do ranking e recebem 1% fixo sobre o que venderam{dados.plano === "tabela" ? ", e também disputam o prêmio semanal." : "."}</div>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(min(410px,100%),1fr))", gap: 18 }}>
             {gerVends.map((v) => (
@@ -8118,7 +8150,8 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
                   <div style={{ marginTop: 16, background: "var(--surface-2)", border: "1px solid " + DES.line, borderRadius: 14, padding: "13px 16px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                     <div>
                       <div style={{ fontSize: 12, color: DES.mut2, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".04em" }}>Comissão a receber</div>
-                      <div style={{ fontSize: 12, color: DES.mut, marginTop: 2 }}>{fmtPctD(v.comissao.pct)} sobre {fmtMoneyD(v.receita)} · gerente (1% fixo)</div>
+                      <div style={{ fontSize: 12, color: DES.mut, marginTop: 2 }}>{fmtPctD(v.comissao.pct)} sobre {fmtMoneyD(v.receita)} · gerente (1% fixo){(v.comissao.premios || []).length ? " = " + fmtMoneyD(v.comissao.valor) : ""}</div>
+                      {(v.comissao.premios || []).length > 0 && <div style={{ fontSize: 12, color: DES.mut, marginTop: 1 }}>+ disputa semanal ({v.comissao.premios.map((p) => p.lugar + "º na semana " + p.semana + (p.parcial ? ", parcial" : "")).join("; ")}) = {fmtMoneyD(v.comissao.premiosTotal)}</div>}
                       {v.comissao.lideranca && <div style={{ fontSize: 12, color: DES.mut, marginTop: 1 }}>+ {fmtPctD(v.comissao.lideranca.pct)} do time ({fmtMoneyD(v.comissao.lideranca.base)}) = {fmtMoneyD(v.comissao.lideranca.valor)}</div>}
                     </div>
                     <div style={{ fontSize: 26, fontWeight: 850, color: DES.green, letterSpacing: "-.02em" }}>{fmtMoneyD(aReceber(v))}</div>
@@ -8252,7 +8285,7 @@ function DetalheVendedor({ v, dados, mes, isGer, showToast, onClose, onMudou, ca
               <div style={{ fontSize: 12.5, color: DES.mut, marginTop: 12, lineHeight: 1.55 }}>
                 {soGer ? "Recebe 1% fixo sobre o que vende." : tab ? "Recebe pela tabela dos vendedores (vendeu X no mês, recebe Y) + prêmios da disputa semanal." : "Recebe pela tabela dos vendedores sobre o que vende (faturamento + conversão)."}
                 {lidPct > 0 && <> E mais <b style={{ color: DES.ink }}>{pctTxt(lidPct)}</b> de tudo que o time da unidade vende, sem contar as vendas dele, a partir de <b style={{ color: DES.ink }}>{mesTxt(lidDesde)}</b>.</>}
-                {v.comissao && <div style={{ marginTop: 6, color: DES.ink }}>Neste mês: <b>{fmtMoneyD(v.comissao.valor)}</b> {tab ? "pela tabela" : "das próprias vendas"}{tab && v.comissao.premiosTotal ? <> + <b>{fmtMoneyD(v.comissao.premiosTotal)}</b> de prêmios semanais</> : ""}{v.comissao.lideranca ? <> + <b>{fmtMoneyD(v.comissao.lideranca.valor)}</b> de liderança ({pctTxt(v.comissao.lideranca.pct)} de {fmtMoneyD(v.comissao.lideranca.base)})</> : ""} = <b style={{ color: DES.green }}>{fmtMoneyD(aReceber(v))}</b></div>}
+                {v.comissao && <div style={{ marginTop: 6, color: DES.ink }}>Neste mês: <b>{fmtMoneyD(v.comissao.valor)}</b> {tab ? "pela tabela" : "das próprias vendas"}{v.comissao.premiosTotal ? <> + <b>{fmtMoneyD(v.comissao.premiosTotal)}</b> de prêmios semanais</> : ""}{v.comissao.lideranca ? <> + <b>{fmtMoneyD(v.comissao.lideranca.valor)}</b> de liderança ({pctTxt(v.comissao.lideranca.pct)} de {fmtMoneyD(v.comissao.lideranca.base)})</> : ""} = <b style={{ color: DES.green }}>{fmtMoneyD(aReceber(v))}</b></div>}
               </div>
             </div>
           )}
@@ -8288,7 +8321,7 @@ function DetalheVendedor({ v, dados, mes, isGer, showToast, onClose, onMudou, ca
             ))}
           </div>
 
-          {tab && Array.isArray(v.semanasTabela) && <>
+          {dados.plano === "tabela" && Array.isArray(v.semanasTabela) && <>
           <Eyebrow>Disputa semanal</Eyebrow>
           <div className="dt-minhas">
             {v.semanasTabela.map((s) => (

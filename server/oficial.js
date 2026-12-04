@@ -5641,10 +5641,12 @@ export function instalarCanalOficial({ versaoConversa, app, getDb, saveDB, saveS
     return { min: atual.min, recebe: atual.recebe, proximo: prox ? { min: prox.min, recebe: prox.recebe, falta: Math.round((prox.min - r) * 100) / 100 } : null };
   }
   // disputa semanal: as mesmas 4 semanas do Desempenho (1–7, 8–14, 15–21, 22 até o fim).
+  // Participam vendedores, líderes e gerentes (que tenham as vendas ligadas e não estejam ocultos).
   // Calculado na hora: a semana em andamento é PARCIAL — se alguém passar, o prêmio muda de dono.
   function disputaSemanal(mes, lista, vendas) {
     const agora = Date.now();
-    const quem = lista.filter((x) => x.comissao.regra === "vendedor" && !x.oculto && x.pessoaId);
+    // v2.10.1: gerentes (1% fixo) e líderes também disputam — quem vender mais na semana leva
+    const quem = lista.filter((x) => !x.oculto && x.pessoaId);
     const semanas = semanasDoMes(mes).map((s) => {
       const status = s.ini > agora ? "futura" : s.fim < agora ? "encerrada" : "andamento";
       const todos = status === "futura" ? [] : quem.map((x) => {

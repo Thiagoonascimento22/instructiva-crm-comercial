@@ -2190,3 +2190,24 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
   .dt-tab-cab span:nth-child(2) { display: none; }
   .dt-valor { font-size: 30px; }
 }
+
+/* v2.10.1 · Métricas: vendas de um grupo (ex.: todas no Pix) */
+.mt-vendas { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; }
+.mt-vendas-cab, .mt-venda { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+.mt-vendas-cab { font-size: 11px; font-weight: 700; color: var(--faint); text-transform: uppercase; letter-spacing: .04em; padding: 4px 4px 6px; }
+.mt-vendas-cab span:last-child { text-align: right; }
+.mt-venda { padding: 8px 4px; border-top: 1px solid var(--line); font-size: 13px; }
+.mt-venda-data { color: var(--muted); font-variant-numeric: tabular-nums; }
+.mt-venda-info { display: flex; flex-direction: column; min-width: 0; }
+.mt-venda-info b { font-weight: 650; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-venda-info small { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mt-venda-vl { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.mt-venda-vl b { font-weight: 700; color: var(--text); white-space: nowrap; }
+.mt-venda-vl small { font-size: 11px; color: var(--faint); white-space: nowrap; }
+.mt-vendas-mais { margin: 10px auto 2px; display: block; }
+.mt-vendas-vazio { font-size: 13px; color: var(--muted); padding: 8px 4px; }
+@media (max-width: 560px) {
+  .mt-vendas-cab { display: none; }
+  .mt-venda { grid-template-columns: minmax(0, 1fr) auto; }
+  .mt-venda-data { grid-column: 1 / -1; font-size: 11.5px; }
+}

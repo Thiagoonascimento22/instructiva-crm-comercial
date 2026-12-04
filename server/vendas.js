@@ -1404,6 +1404,20 @@ export function instalarVendas({ app, getDb, saveDB, saveSoon, proximoId, auth, 
       plataformas: soma((v) => String(v.plataforma || "").trim() || "Direto", "plataforma"),
       parcelas: soma((v) => (Number(v.parcelas) > 1 ? Number(v.parcelas) + "x" : "À vista"), "parcelas"),
       indicacao: soma((v) => (v.indicacao ? "Venda por indicação" : "Sem indicação"), "indicacao"),
+      // v2.10.1: cada venda do período (com as mesmas chaves dos grupos acima) pra abrir a lista de um grupo
+      vendas: lista.slice().sort((a, b) => (b.data || 0) - (a.data || 0)).map((v) => {
+        const p = (db.vendas.pessoas || []).find((x) => x.id === v.pessoaId);
+        return {
+          id: v.id, data: v.data, cliente: v.cliente || "", vendedor: p ? p.nome : (v.pessoaNome || ""),
+          curso: cursoCanonico(v.curso) || "", valor: num(v.valor), recebido: num(v.recebido),
+          codigo: v.codigo || "", parcelas: Number(v.parcelas) || 0,
+          formas: formaCanonica(v) || "—", plataformas: String(v.plataforma || "").trim() || "Direto",
+          parcelasG: Number(v.parcelas) > 1 ? Number(v.parcelas) + "x" : "À vista",
+          indicacaoG: v.indicacao ? "Venda por indicação" : "Sem indicação",
+          indicadoresG: v.indicacao ? (String(v.indicadoPor || "").trim() || "Indicação sem nome") : "",
+          cursosG: cursoCanonico(v.curso) || "—",
+        };
+      }),
       indicadores: soma((v) => (v.indicacao ? (String(v.indicadoPor || "").trim() || "Indicação sem nome") : "—"), "indicador").filter((x) => x.nome !== "—"),
     });
   });
