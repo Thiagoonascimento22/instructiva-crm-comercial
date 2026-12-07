@@ -399,6 +399,97 @@ body.mexeu .ctrl { opacity: 1; pointer-events: auto; }
 /* TV fraca (?leve=1): sem movimento contínuo */
 html.leve .bolha, html.leve .ab-anel, html.leve .f-raios, html.leve .f-giro, html.leve .aovivo i { animation: none !important; }
 html.leve .trama { display: none; }
+
+/* =====================================================================
+   v2.11 · TELAS DE PROJEÇÃO + AS DUAS EMPRESAS JUNTAS
+   ===================================================================== */
+body.emp-juntas { --a1: #e5a823; --a2: #f6c453; --a3: #ffe7a3; --a0: #2a1f04; --ag: rgba(246,196,83,.32); --ag2: rgba(246,196,83,.14); }
+body.emp-juntas .aur.cursos, body.emp-juntas .aur.academy { opacity: .7; }
+.pj-hero { left: 0; top: 0; width: 1808px; height: 250px; padding: 30px 44px; }
+.pj-hero-t { font-size: 40px; font-weight: 500; color: var(--ink2); margin-top: 12px; letter-spacing: -.01em; white-space: nowrap; }
+.pj-hero-t b { font-weight: 700; color: var(--ink); }
+.pj-bul, .jt-bar { position: absolute; left: 44px; right: 44px; height: 30px; }
+.pj-bul { bottom: 66px; }
+.pj-bul-tr, .pj-bul-p, .pj-bul-v, .jt-seg { position: absolute; top: 6px; height: 18px; border-radius: 99px; }
+.pj-bul-tr { left: 0; right: 0; background: rgba(255,255,255,.06); box-shadow: inset 0 2px 5px rgba(0,0,0,.4); }
+.pj-bul-p { left: 0; background: repeating-linear-gradient(135deg, var(--ag) 0 8px, rgba(255,255,255,.03) 8px 16px); box-shadow: inset 0 0 0 1px var(--ag); }
+.pj-bul-v { left: 0; background: linear-gradient(90deg, var(--a1), var(--a2) 70%, var(--a3)); box-shadow: 0 0 24px var(--ag); }
+.jt-seg { border-radius: 0; }
+.jt-seg:first-of-type { border-radius: 99px 0 0 99px; }
+.pj-bul-m { position: absolute; top: -6px; width: 3px; height: 42px; margin-left: -1px; border-radius: 3px; background: var(--gold); box-shadow: 0 0 12px rgba(246,196,83,.6); }
+.pj-bul-m span { position: absolute; bottom: 48px; right: -2px; white-space: nowrap; font-size: 17px; font-weight: 600; color: var(--gold2); }
+.palco.entrando .pj-bul-v, .palco.entrando .pj-bul-p, .palco.entrando .jt-seg, .palco.entrando .pj-barra i, .palco.entrando .pj-pes-bar i, .palco.entrando .jt-emp-bar i { transform-origin: 0 50%; animation: cresceX 1.5s .35s cubic-bezier(.16,.84,.24,1) both; }
+.pj-leg, .jt-leg { position: absolute; left: 44px; display: flex; font-size: 18px; color: var(--ink3); }
+.pj-leg { bottom: 22px; }
+.pj-leg span, .jt-leg span { display: inline-flex; align-items: center; margin-right: 34px; }
+.pj-leg b, .jt-leg b { color: var(--ink); font-weight: 600; margin-left: 8px; }
+.pj-leg i, .jt-leg i { width: 26px; height: 10px; border-radius: 6px; margin-right: 10px; display: inline-block; }
+.pj-leg i.v { background: linear-gradient(90deg, var(--a1), var(--a2)); }
+.pj-leg i.p { background: repeating-linear-gradient(135deg, var(--ag) 0 4px, rgba(255,255,255,.06) 4px 8px); box-shadow: inset 0 0 0 1px var(--ag); }
+.pj-card { top: 278px; width: 431px; height: 522px; padding: 28px 30px; }
+.pj-rot { font-size: 14px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--ink3); margin-top: 24px; }
+.pj-v { font-size: 56px; font-weight: 600; letter-spacing: -.035em; line-height: 1.08; margin-top: 6px; }
+.pj-sub { font-size: 18px; color: var(--ink3); margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pj-barra { height: 14px; border-radius: 99px; background: rgba(255,255,255,.06); margin-top: 24px; overflow: hidden; }
+.pj-barra i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--a1), var(--a3)); box-shadow: 0 0 18px var(--ag); }
+.pj-barra i.ouro { background: linear-gradient(90deg, var(--gold3), var(--gold2)); }
+.pj-pct { font-size: 17px; color: var(--ink3); margin-top: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pj-pct b { color: var(--ink); font-size: 22px; font-weight: 700; margin-right: 4px; }
+.pj-linhas { margin-top: 20px; border-top: 1px solid var(--line); }
+.pj-linhas div { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 18px; color: var(--ink2); }
+.pj-linhas b { font-size: 23px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.pj-msg { position: absolute; left: 30px; right: 30px; bottom: 26px; }
+.pj-msg .chip { white-space: normal; height: auto; min-height: 46px; padding: 9px 16px; line-height: 1.25; font-size: 17.5px; }
+.pj-st { padding: 24px 0 22px; border-bottom: 1px solid var(--line); }
+.pj-st small { display: block; font-size: 14px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--ink3); }
+.pj-st b { display: block; font-size: 54px; font-weight: 600; letter-spacing: -.035em; line-height: 1.08; margin-top: 8px; }
+.pj-st > span { display: block; font-size: 16.5px; color: var(--ink3); margin-top: 6px; }
+.pj-anel { position: absolute; right: 44px; top: 26px; }
+.pj-hero .pj-bul, .pj-hero .pj-hero-t { right: 290px; }
+.pj-hero .pj-bul { right: 300px; }
+.pj-pes { width: 890px; height: 182px; border-radius: 26px; }
+.pj-pes.bate { border-color: rgba(246,196,83,.4); background: radial-gradient(ellipse 70% 120% at 0% 50%, rgba(246,196,83,.14), transparent 70%), linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.015)); }
+.pj-pos { position: absolute; left: 24px; top: 20px; font-size: 17px; font-weight: 700; color: var(--ink3); }
+.pj-pes.bate .pj-pos { color: var(--gold); }
+.pj-pes > .av, .pj-pes > .av-anel { position: absolute; left: 30px; top: 50px; }
+.pj-pes > .av-anel { left: 22px; top: 42px; }
+.pj-pes-n { position: absolute; left: 148px; top: 30px; width: 420px; }
+.pj-pes-n b { display: block; font-size: 32px; font-weight: 600; letter-spacing: -.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pj-pes-n span { display: block; font-size: 19px; color: var(--ink2); margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pj-pes-bar { position: relative; height: 16px; border-radius: 99px; background: rgba(255,255,255,.07); margin-top: 22px; }
+.pj-pes-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; }
+.pj-pes-bar i.p { background: repeating-linear-gradient(135deg, var(--ag) 0 7px, rgba(255,255,255,.03) 7px 14px); box-shadow: inset 0 0 0 1px var(--ag2); }
+.pj-pes-bar i.v { background: linear-gradient(90deg, var(--a1), var(--a2)); box-shadow: 0 0 16px var(--ag); }
+.pj-pes.bate .pj-pes-bar i.v { background: linear-gradient(90deg, var(--gold3), var(--gold2)); box-shadow: 0 0 16px rgba(246,196,83,.5); }
+.pj-pes-bar u { position: absolute; top: -8px; bottom: -8px; width: 3px; margin-left: -1px; border-radius: 3px; background: var(--gold); box-shadow: 0 0 10px rgba(246,196,83,.7); }
+.pj-pes-r { position: absolute; right: 28px; top: 26px; width: 290px; text-align: right; }
+.pj-pes-r small { display: block; font-size: 14px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--ink3); }
+.pj-pes-r b { display: block; font-size: 54px; font-weight: 600; letter-spacing: -.035em; line-height: 1.08; margin-top: 4px; }
+.pj-pes-r .pj-prec { display: inline; font-size: 20px; font-weight: 600; letter-spacing: 0; line-height: inherit; margin: 0; color: var(--ink); }
+.pj-pes-r > span { display: block; font-size: 18px; color: var(--ink2); margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jt-hero { left: 0; top: 0; width: 1808px; height: 470px; padding: 36px 44px; }
+.jt-v { font-size: 116px; font-weight: 600; letter-spacing: -.045em; line-height: 1; margin-top: 18px; max-width: 900px; }
+.jt-s { font-size: 26px; color: var(--ink2); margin-top: 16px; }
+.jt-s2 { font-size: 22px; color: var(--ink3); margin-top: 8px; }
+.jt-s b, .jt-s2 b { color: var(--ink); font-weight: 600; }
+.jt-emps { position: absolute; right: 44px; top: 34px; width: 760px; }
+.jt-emp { position: relative; height: 132px; padding: 22px 24px; border-radius: 20px; background: rgba(255,255,255,.035); border: 1px solid var(--line); margin-bottom: 16px; }
+.jt-emp.e0 { --a1: #ff6a1a; --a2: #ff9a3d; --a3: #ffc860; }
+.jt-emp.e1 { --a1: #12c48a; --a2: #3ddfa6; --a3: #a8f3d5; }
+.jt-emp.e0 .logo-emp { -webkit-filter: hue-rotate(-128deg) saturate(1.15); filter: hue-rotate(-128deg) saturate(1.15); }
+.jt-emp.e1 .logo-emp { -webkit-filter: none; filter: none; }
+.jt-emp-v { position: absolute; right: 24px; top: 20px; font-size: 40px; font-weight: 600; letter-spacing: -.03em; }
+.jt-emp-bar { position: absolute; left: 24px; right: 24px; bottom: 44px; height: 12px; border-radius: 99px; background: rgba(255,255,255,.06); overflow: hidden; }
+.jt-emp-bar i { display: block; height: 100%; border-radius: 99px; }
+.jt-emp-s { position: absolute; left: 24px; right: 24px; bottom: 14px; display: flex; justify-content: space-between; font-size: 16.5px; color: var(--ink3); }
+.jt-bar { bottom: 74px; }
+.jt-leg { bottom: 26px; }
+.jt-tile { top: 500px; height: 300px; }
+.jt-split { position: absolute; left: 32px; right: 32px; bottom: 22px; font-size: 17px; color: var(--ink3); border-top: 1px solid var(--line); padding-top: 10px; }
+.jt-split span { display: flex; align-items: center; white-space: nowrap; padding: 4px 0; }
+.tile .jt-split span b { margin-left: auto; }
+.jt-split i { width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; display: inline-block; }
+.tile .jt-split b { display: inline; font-size: 19px; font-weight: 600; letter-spacing: 0; line-height: inherit; margin: 0 0 0 6px; color: var(--ink); }
 </style>
 </head>
 <body class="emp-cursos">
@@ -506,11 +597,14 @@ var DEMO = Q.has("demo");    // ?demo=1 mostra dados de exemplo (pra testar a TV
 var LEVE = Q.has("leve");    // ?leve=1 desliga as animações (TV muito fraca)
 if (LEVE) document.documentElement.className += " leve";
 // ?so=cursos (ou toledo) / ?so=academy (ou jesuitas): TV mostra só uma empresa
+// v2.11: o link de sempre (/painel-geral, a TV de Toledo) mostra só a Instructiva Cursos;
+// /tv-academy mostra só a Instructiva Academy; /tv-todas (ou ?so=todas) alterna as duas.
+// Em todos, a última tela da volta é "As duas empresas juntas".
 var ATIVAS = (function () {
-  var s = String(Q.get("so") || "").toLowerCase();
-  if (/curso|toledo/.test(s)) return [0];
+  var s = String(Q.get("so") || "").toLowerCase() + " " + String(location.pathname || "").toLowerCase();
+  if (/todas|ambas|duas/.test(s)) return [0, 1];
   if (/academy|jesu/.test(s)) return [1];
-  return [0, 1];
+  return [0];
 })();
 
 /* =====================================================================
@@ -803,6 +897,11 @@ function montarPaginas() {
     pgs.push({ emp: i, tipo: "hoje", eb: "Ao vivo", tit: "Placar de hoje" });
     pgs.push({ emp: i, tipo: "semana", eb: "Domingo a sábado", tit: "Placar da semana" });
     pgs.push({ emp: i, tipo: "ritmo", eb: "Meta e projeção", tit: "Ritmo do mês" });
+    pgs.push({ emp: i, tipo: "projecao", eb: "Por hora, por dia, na semana e no mês", tit: "Projeção do time", dur: 20000 });
+    if (Array.isArray(d.porHoraHoje)) pgs.push({ emp: i, tipo: "hora", eb: "Hora a hora", tit: "Projeção de hoje" });
+    pgs.push({ emp: i, tipo: "semanaproj", eb: "Dia a dia", tit: "Projeção da semana" });
+    var nInd = Math.max(1, Math.ceil(pessoasProj(i, d).length / POR_PAG_IND));
+    for (var pi = 0; pi < nInd; pi++) pgs.push({ emp: i, tipo: "individual", pagina: pi, eb: "Cada pessoa · " + nomeMes(d.mes), tit: "Projeção individual" + (nInd > 1 ? " · " + (pi + 1) + "/" + nInd : ""), dur: 22000 });
     if (histDe(i, d.mes).length) {
       pgs.push({ emp: i, tipo: "meses", eb: "Comparativo", tit: "Mês a mês" });
       pgs.push({ emp: i, tipo: "campeoes", eb: "Hall da fama", tit: "Campeões de cada mês" });
@@ -813,9 +912,12 @@ function montarPaginas() {
       pgs.push({ emp: i, tipo: "setor", setor: n, eb: "Ranking do setor", tit: n === "Comercial" ? "Equipe comercial" : n });
     });
   });
+  // v2.11: no fim de cada volta, as duas empresas juntas numa tela só (pra todo mundo ver)
+  if (ok(DADOS[0]) && ok(DADOS[1])) pgs.push({ emp: "juntas", tipo: "juntas", eb: "Cursos + Academy", tit: "As duas empresas juntas", dur: 20000 });
   return pgs;
 }
 function telaHtml(p) {
+  if (p.tipo === "juntas") return ok(DADOS[0]) && ok(DADOS[1]) ? pagJuntas() : '<section class="pg"><div class="carregando"><i></i>Reconectando…</div></section>';
   var i = p.emp, d = DADOS[i];
   if (!ok(d)) return '<section class="pg"><div class="carregando"><i></i>Reconectando com ' + esc(EMP[i].nome) + '…</div></section>';
   return p.tipo === "abre" ? pagAbre(i, d)
@@ -824,6 +926,10 @@ function telaHtml(p) {
     : p.tipo === "hoje" ? pagHoje(i, d)
     : p.tipo === "semana" ? pagSemana(i, d)
     : p.tipo === "ritmo" ? pagRitmo(i, d)
+    : p.tipo === "projecao" ? pagProjecao(i, d)
+    : p.tipo === "hora" ? pagHora(i, d)
+    : p.tipo === "semanaproj" ? pagSemanaProj(i, d)
+    : p.tipo === "individual" ? pagIndividual(i, d, p.pagina)
     : p.tipo === "meses" ? pagMeses(i, d)
     : p.tipo === "campeoes" ? pagCampeoes(i, d)
     : pagSetor(i, d, p.setor);
@@ -1067,6 +1173,238 @@ function pagRitmo(i, d) {
   return '<section class="pg ritmo">' + h + '</section>';
 }
 
+/* =====================================================================
+   v2.11 · PROJEÇÕES — do time (por hora, por dia, na semana e no mês) e de cada pessoa
+   Tudo em dias corridos, igual ao "Ritmo do mês": precisa por dia = (meta − vendido) ÷ dias que faltam.
+   ===================================================================== */
+function horaNum(t, padrao) { var p = String(t || padrao).split(":"); return (Number(p[0]) || 0) + (Number(p[1]) || 0) / 60; }
+function hhmm(h) { var hh = Math.floor(h), mm = Math.round((h - hh) * 60); if (mm === 60) { hh++; mm = 0; } return hh + "h" + (mm ? String(mm).padStart(2, "0") : ""); }
+function projTime(i, d) {
+  var dias = num(d.diasNoMes) || 30, dh = Math.max(1, num(d.diaHoje) || 1), v = G(d, "venda"), meta = G(d, "meta"), vh = G(d, "vendidoHoje");
+  var rest = Math.max(1, dias - dh + 1), ateOntem = Math.max(0, v - vh);
+  var precisaDia = meta > 0 ? Math.max(0, meta - v) / rest : 0;        // o mesmo "Pra bater a meta" do Ritmo do mês
+  var alvoHoje = meta > 0 ? Math.max(0, meta - ateOntem) / rest : 0;    // quanto o dia de hoje precisa fechar
+  var ex = d.expediente || {}, hI = horaNum(ex.inicio, "08:00"), hF = horaNum(ex.fim, "18:00");
+  if (!(hF > hI)) { hI = 8; hF = 18; }
+  var agora = new Date(), hA = agora.getHours() + agora.getMinutes() / 60;
+  var tot = hF - hI, dec = Math.max(0, Math.min(tot, hA - hI)), restH = tot - dec;
+  var ritmoH = dec >= 0.25 ? vh / dec : 0;
+  var projHoje = vh + ritmoH * restH;
+  var precisaH = restH > 0 ? Math.max(0, alvoHoje - vh) / restH : 0;
+  var media = v / dh, proj = G(d, "projecao") || media * dias;
+  var hoje = hojeDe(d), dow = hoje.getDay(), semV = G(d, "semana");
+  var projSem = semV + Math.max(0, projHoje - vh) + media * (6 - dow);  // o que já entrou + o resto de hoje + média do mês nos dias que faltam
+  var alvoSem = alvoHoje * 7;
+  return { dias: dias, dh: dh, v: v, meta: meta, vh: vh, rest: rest, precisaDia: precisaDia, alvoHoje: alvoHoje, hI: hI, hF: hF, hA: hA,
+    tot: tot, dec: dec, restH: restH, ritmoH: ritmoH, projHoje: projHoje, precisaH: precisaH, media: media, proj: proj,
+    hoje: hoje, dow: dow, semV: semV, projSem: projSem, alvoSem: alvoSem };
+}
+function razao(a, b) { return b > 0 ? a / b * 100 : (a > 0 ? 100 : 0); }
+
+/* ---------- Projeção do time: hora, dia, semana e mês ---------- */
+function cartaoProj(left, icone, rot, rotProj, projV, projSub, pctV, alvoRot, linhas, msgOk, msgFalta) {
+  var batida = pctV >= 100;
+  return '<div class="pn pj-card ani" style="left:' + left + 'px"><div class="eb">' + ic(icone) + rot + '</div>' +
+    '<div class="pj-rot">' + rotProj + '</div><div class="pj-v tab fit ' + (batida ? "gO" : "gA") + '">' + projV + '</div><div class="pj-sub">' + projSub + '</div>' +
+    '<div class="pj-barra"><i style="width:' + Math.max(2, Math.min(100, pctV)) + '%"' + (batida ? ' class="ouro"' : '') + '></i></div>' +
+    '<div class="pj-pct"><b class="tab">' + Math.round(pctV) + '%</b> ' + alvoRot + '</div>' +
+    '<div class="pj-linhas">' + linhas.map(function (l) { return '<div><span>' + l[0] + '</span><b class="tab">' + l[1] + '</b></div>'; }).join("") + '</div>' +
+    '<div class="pj-msg">' + (batida ? '<span class="chip ouro">' + ic("trofeu") + msgOk + '</span>' : '<span class="chip">' + ic("alvo") + msgFalta + '</span>') + '</div></div>';
+}
+function pagProjecao(i, d) {
+  var P = projTime(i, d), pctMes = razao(P.proj, P.meta), esc_ = Math.max(P.meta, P.proj, P.v, 1) * 1.04;
+  var h = '<div class="pn pj-hero brilho ani"><div class="pj-anel">' + anel(pctMes, 196, 9, '<b class="tab" style="font-size:46px;font-weight:700;letter-spacing:-.03em">' + Math.round(pctMes) + '%</b><span style="font-size:15px;color:var(--ink3);margin-top:4px">da meta</span>', pctMes >= 100 ? "gradO" : "gradA") + '</div>' +
+    '<div class="eb">' + ic("trend") + 'Se seguir nesse ritmo</div>' +
+    '<div class="pj-hero-t">' + cap(nomeMes(d.mes)) + ' fecha em <b class="tab gA">' + rsK(P.proj) + '</b>' + (P.meta > 0 ? ' · <b class="tab">' + Math.round(pctMes) + '%</b> da meta' : '') + '</div>' +
+    '<div class="pj-bul"><div class="pj-bul-tr"></div><div class="pj-bul-p" style="width:' + (P.proj / esc_ * 100) + '%"></div><div class="pj-bul-v" style="width:' + Math.max(1, P.v / esc_ * 100) + '%"></div>' +
+    (P.meta > 0 ? '<div class="pj-bul-m" style="left:' + (P.meta / esc_ * 100) + '%"><span>Meta ' + rsK(P.meta) + '</span></div>' : '') + '</div>' +
+    '<div class="pj-leg"><span><i class="v"></i>Vendido até agora <b class="tab">' + rsK(P.v) + '</b></span><span><i class="p"></i>Projeção do mês <b class="tab">' + rsK(P.proj) + '</b></span></div></div>';
+  var fimEx = hhmm(P.hF);
+  h += cartaoProj(0, "sol", "Hoje · por hora", "Projeção de hoje", rs(P.projHoje), "vendido até agora " + rs(P.vh), razao(P.projHoje, P.alvoHoje),
+    "do alvo de hoje (" + rsK(P.alvoHoje) + ")", [["Ritmo agora", rs(P.ritmoH) + "/h"], ["Expediente", hhmm(P.hI) + " às " + fimEx]],
+    "No ritmo do alvo de hoje", P.restH > 0 ? "Precisa " + rs(P.precisaH) + "/h até " + fimEx : "Expediente de hoje encerrado");
+  h += cartaoProj(459, "raio", "Por dia", "Média por dia", rs(P.media), "em " + pl(P.dh, "dia") + " de " + nomeMes(d.mes), razao(P.media, P.precisaDia),
+    "do que precisa por dia", [["Precisa por dia", rs(P.precisaDia)], ["Hoje até agora", rs(P.vh)]],
+    "O ritmo diário bate a meta", "Faltam " + rs(Math.max(0, P.precisaDia - P.media)) + " por dia");
+  h += cartaoProj(918, "calendario", "Na semana", "Projeção da semana", rs(P.projSem), "vendido na semana " + rs(P.semV), razao(P.projSem, P.alvoSem),
+    "do alvo da semana (" + rsK(P.alvoSem) + ")", [["Vendido na semana", rs(P.semV)], ["Dias que faltam", pl(6 - P.dow, "dia")]],
+    "Semana no ritmo da meta", "Faltam " + rsK(Math.max(0, P.alvoSem - P.projSem)) + " na projeção");
+  h += cartaoProj(1377, "trofeu", "No mês", "Projeção do mês", rsK(P.proj), "vendido " + rsK(P.v), pctMes,
+    "da meta (" + rsK(P.meta) + ")", [["Média por dia", rs(P.media)], ["Dias que faltam", pl(P.rest, "dia")]],
+    "A projeção passa a meta", "Precisa " + rs(P.precisaDia) + " por dia");
+  return '<section class="pg projecao">' + h + '</section>';
+}
+
+/* ---------- Projeção de hoje, hora a hora ---------- */
+function pagHora(i, d) {
+  var P = projTime(i, d), ph = d.porHoraHoje || [], vh = P.vh;
+  var prim = 99, ult = -1, maxH = 0;
+  ph.forEach(function (x) { var v = num(x.valor); if (v > 0) { prim = Math.min(prim, num(x.h)); ult = Math.max(ult, num(x.h)); maxH = Math.max(maxH, v); } });
+  var h0 = Math.min(Math.floor(P.hI), prim), h1 = Math.max(Math.ceil(P.hF), ult + 1, Math.min(24, Math.ceil(P.hA)));
+  if (h1 - h0 < 6) h1 = Math.min(24, h0 + 6);
+  var W = 1720, H = 410, L = 110, R = 50, T = 26, B = 72;
+  var hAc = Math.max(h0, Math.min(h1, P.hA));
+  var maxY = Math.max(P.alvoHoje, P.projHoje, vh, maxH, 1) * 1.12;
+  function x(hh) { return L + (hh - h0) / (h1 - h0) * (W - L - R); }
+  function y(v) { return T + (1 - v / maxY) * (H - T - B); }
+  var g = '<svg class="graf" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '">';
+  for (var q = 0; q <= 4; q++) {
+    var yv = maxY / 1.12 * q / 4;
+    g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(yv) + '" y2="' + y(yv) + '" stroke="rgba(255,255,255,' + (q ? .06 : .14) + ')" stroke-width="1"/>' +
+      '<text x="' + (L - 18) + '" y="' + (y(yv) + 6) + '" text-anchor="end" font-size="17" fill="rgba(232,237,246,.45)">' + (q ? rsK(yv).replace("R$ ", "") : "0") + '</text>';
+  }
+  var passo = (h1 - h0) > 12 ? 2 : 1;
+  for (var hh = h0; hh <= h1; hh += passo) g += '<text x="' + x(hh) + '" y="' + (H - B + 26) + '" text-anchor="middle" font-size="17" fill="rgba(232,237,246,.45)">' + hh + 'h</text>';
+  g += '<defs><clipPath id="revh' + i + '"><rect x="0" y="0" height="' + H + '" width="' + (ENTRANDO && !LEVE ? 0 : W) + '">' +
+    (ENTRANDO && !LEVE ? '<animate attributeName="width" from="0" to="' + W + '" dur="2s" begin="0.3s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines=".16 .84 .24 1"/>' : '') + '</rect></clipPath></defs>';
+  // o que entrou em cada hora (barras) — no mesmo eixo do acumulado
+  for (hh = h0; hh < h1; hh++) {
+    var xv = num((ph[hh] || {}).valor);
+    if (xv > 0) { var bx0 = x(hh) + 10, bw = Math.max(8, x(hh + 1) - x(hh) - 20);
+      g += '<rect x="' + bx0 + '" y="' + y(xv) + '" width="' + bw + '" height="' + Math.max(2, y(0) - y(xv)) + '" rx="8" style="fill:var(--a2);stroke:var(--a2)" fill-opacity=".2" stroke-opacity=".45"/>' +
+        '<text x="' + (bx0 + bw / 2) + '" y="' + (H - 8) + '" text-anchor="middle" font-size="15" font-weight="600" style="fill:var(--a3)">+' + rsK(xv).replace("R$ ", "") + '</text>'; }
+  }
+  if (P.alvoHoje > 0) {
+    g += '<line x1="' + x(P.hI) + '" y1="' + y(0) + '" x2="' + x(P.hF) + '" y2="' + y(P.alvoHoje) + '" stroke="rgba(255,255,255,.3)" stroke-width="2.5" stroke-dasharray="10 10"/>' +
+      '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(P.alvoHoje) + '" y2="' + y(P.alvoHoje) + '" stroke="#f6c453" stroke-opacity=".55" stroke-width="2" stroke-dasharray="3 9" stroke-linecap="round"/>' +
+      '<text x="' + (W - R) + '" y="' + (y(P.alvoHoje) - 14) + '" text-anchor="end" font-size="19" font-weight="600" fill="#ffe7a3">Alvo de hoje ' + rsK(P.alvoHoje) + '</text>';
+  }
+  // agora
+  g += '<line x1="' + x(hAc) + '" x2="' + x(hAc) + '" y1="' + T + '" y2="' + y(0) + '" stroke="rgba(255,255,255,.18)" stroke-width="1.5" stroke-dasharray="4 6"/>' +
+    '<text x="' + (x(hAc) + 8) + '" y="' + (T + 16) + '" font-size="15" fill="rgba(232,237,246,.5)">agora ' + hhmm(P.hA) + '</text>';
+  // acumulado até agora
+  var pts = [[h0, 0]], s = 0;
+  for (hh = h0; hh < Math.floor(hAc); hh++) { s += num((ph[hh] || {}).valor); pts.push([hh + 1, s]); }
+  pts.push([hAc, vh]);
+  var cam = pts.map(function (p, k) { return (k ? "L" : "M") + x(p[0]).toFixed(1) + " " + y(p[1]).toFixed(1); }).join("");
+  g += '<g clip-path="url(#revh' + i + ')"><path d="' + cam + 'L' + x(hAc) + ' ' + y(0) + 'L' + x(h0) + ' ' + y(0) + 'Z" fill="url(#gradArea)"/>' +
+    '<path d="' + cam + '" fill="none" style="stroke:var(--a2)" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>';
+  if (P.hA < P.hF && P.hA >= P.hI) g += '<line x1="' + x(hAc) + '" y1="' + y(vh) + '" x2="' + x(P.hF) + '" y2="' + y(P.projHoje) + '" style="stroke:var(--a3)" stroke-width="4" stroke-dasharray="1 13" stroke-linecap="round"/>' +
+    '<circle cx="' + x(P.hF) + '" cy="' + y(P.projHoje) + '" r="8" fill="none" style="stroke:var(--a3)" stroke-width="3"/>';
+  var bx = x(hAc), by = y(vh), lbl = rs(vh), lw = lbl.length * 13 + 40, lx = Math.min(W - R - lw, Math.max(L, bx - lw / 2)), ly = Math.max(30, by - 76);
+  g += '<circle cx="' + bx + '" cy="' + by + '" r="26" style="fill:var(--a2)" opacity=".22"/><circle cx="' + bx + '" cy="' + by + '" r="11" style="fill:var(--a3)" stroke="#06070a" stroke-width="4"/>' +
+    '<rect x="' + lx + '" y="' + ly + '" width="' + lw + '" height="46" rx="23" fill="rgba(10,12,16,.9)" style="stroke:var(--a2)" stroke-width="1.5"/>' +
+    '<text x="' + (lx + lw / 2) + '" y="' + (ly + 31) + '" text-anchor="middle" font-size="22" font-weight="700" fill="#fff">' + lbl + '</text></g></svg>';
+  var leg = '<span class="chip" style="margin-left:10px"><i style="width:26px;height:4px;border-radius:4px;background:var(--a2);margin-right:10px;display:inline-block"></i>Acumulado</span>' +
+    '<span class="chip" style="margin-left:10px"><i style="width:16px;height:16px;border-radius:5px;background:var(--ag2);border:1px solid var(--a2);margin-right:10px;display:inline-block"></i>Em cada hora</span>' +
+    (P.alvoHoje > 0 ? '<span class="chip" style="margin-left:10px"><i style="width:26px;height:0;border-top:3px dashed rgba(255,255,255,.45);margin-right:10px;display:inline-block"></i>Ritmo do alvo</span>' : '') +
+    (P.hA < P.hF && P.hA >= P.hI ? '<span class="chip" style="margin-left:10px"><i style="width:26px;height:0;border-top:4px dotted var(--a3);margin-right:10px;display:inline-block"></i>Projeção</span>' : '');
+  var out = '<div class="pn brilho ani" style="left:0;top:0;width:1808px;height:540px;padding:34px 44px">' +
+    '<div class="lista-cab" style="margin-bottom:10px"><div class="eb">' + ic("sol") + 'Hoje, ' + DSEM_LONGO[P.hoje.getDay()] + ' · expediente ' + hhmm(P.hI) + ' às ' + hhmm(P.hF) + '</div><div style="display:flex">' + leg + '</div></div>' + g + '</div>';
+  var t = [];
+  t.push(["sol", "Vendido hoje", rs(vh), pl(G(d, "qtdHoje"), "venda") + " até agora"]);
+  t.push(["raio", "Ritmo por hora", rs(P.ritmoH) + '<small style="font-size:24px;color:var(--ink3)"> /h</small>', P.dec > 0 ? "em " + hhmm(P.dec) + " de expediente" : "o expediente começa " + hhmm(P.hI)]);
+  t.push(["trend", "Projeção de hoje", rs(P.projHoje), P.projHoje >= P.alvoHoje && P.alvoHoje > 0 ? '<span class="sobe">passa o alvo de hoje</span>' : "se seguir nesse ritmo até " + hhmm(P.hF)]);
+  if (P.alvoHoje > 0 && vh < P.alvoHoje) t.push(["alvo", "Pra bater o alvo", P.restH > 0 ? rs(P.precisaH) + '<small style="font-size:24px;color:var(--ink3)"> /h</small>' : rs(P.alvoHoje - vh), P.restH > 0 ? "faltam " + rsK(P.alvoHoje - vh) + " até " + hhmm(P.hF) : "faltaram pro alvo de hoje"]);
+  else t.push(["alvo", "Pra bater o alvo", '<span class="gO">Batido!</span>', P.alvoHoje > 0 ? '<span class="sobe">alvo de hoje ' + rsK(P.alvoHoje) + '</span>' : "sem meta cadastrada"]);
+  out += t.map(function (z, k) { return '<div class="pn tile ani" style="left:' + (k * 459) + 'px"><div class="eb">' + ic(z[0]) + z[1] + '</div><b class="tab fit">' + z[2] + '</b><span>' + z[3] + '</span></div>'; }).join("");
+  return '<section class="pg hora">' + out + '</section>';
+}
+
+/* ---------- Projeção da semana, dia a dia ---------- */
+function pagSemanaProj(i, d) {
+  var P = projTime(i, d), ini = maisDias(P.hoje, -P.dow), itens = [], max = 0;
+  for (var k = 0; k < 7; k++) {
+    var dt = maisDias(ini, k), x = vendaNoDia(i, d, dt), val = k === P.dow ? P.vh : (x ? x.v : 0), fut = k > P.dow;
+    max = Math.max(max, val, k >= P.dow ? P.alvoHoje : 0);
+    itens.push({ v: fut ? 0 : val, fant: k >= P.dow ? P.alvoHoje : 0, on: k === P.dow,
+      top: fut ? (P.alvoHoje > 0 ? "alvo " + rsK(P.alvoHoje).replace("R$ ", "") : "—") : (val ? rsK(val) : "—"),
+      rot: DSEM[dt.getDay()] + "<br>" + ddmm(dt) });
+  }
+  var h = '<div class="pn brilho ani" style="left:0;top:0;width:1100px;height:800px;padding:40px 44px">' +
+    '<div class="lista-cab"><div class="eb">' + ic("calendario") + 'Dia a dia · ' + ddmm(ini) + ' a ' + ddmm(maisDias(ini, 6)) + '</div>' +
+    '<span class="chip"><i style="width:18px;height:18px;border-radius:5px;margin-right:10px;display:inline-block;background:repeating-linear-gradient(135deg,rgba(255,255,255,.35) 0 4px,rgba(255,255,255,.08) 4px 8px)"></i>alvo do dia</span></div>' +
+    '<div class="cols" style="left:40px;right:40px;top:150px;bottom:40px">' + colunas(itens, max, 104) + '</div></div>';
+  var ok_ = P.projSem >= P.alvoSem && P.alvoSem > 0;
+  var st = [["Vendido na semana", rs(P.semV), "domingo a hoje"], ["Projeção da semana", rs(P.projSem), "o que já entrou + o ritmo de hoje + a média do mês"], ["Alvo da semana", rs(P.alvoSem), "7 dias × alvo de hoje (" + rsK(P.alvoHoje) + ")"]];
+  var dir = '<div class="pn ani" style="left:1130px;top:0;width:678px;height:800px;padding:40px 40px">' +
+    '<div class="eb">' + ic("alvo") + 'A semana em números</div>' +
+    st.map(function (z, k) { return '<div class="pj-st"><small>' + z[0] + '</small><b class="tab fit' + (k === 1 ? (ok_ ? " gO" : " gA") : "") + '">' + z[1] + '</b><span>' + z[2] + '</span></div>'; }).join("") +
+    '<div class="pj-msg">' + (ok_ ? '<span class="chip ouro">' + ic("trofeu") + 'Semana no ritmo da meta</span>' : '<span class="chip">' + ic("alvo") + 'Faltam ' + rsK(Math.max(0, P.alvoSem - P.projSem)) + ' na projeção da semana</span>') + '</div></div>';
+  return '<section class="pg semanaproj">' + h + dir + '</section>';
+}
+
+/* ---------- Projeção individual ---------- */
+var POR_PAG_IND = 8;
+function pessoasProj(i, d) {
+  var P = projTime(i, d), hj = {}, sm = {};
+  (d.rankingHoje || []).forEach(function (x) { hj[x.nome] = num(x.valor); });
+  (d.rankingSemana || []).forEach(function (x) { sm[x.nome] = num(x.valor); });
+  return comerciais(d).map(function (p) {
+    var v = num(p.valor), meta = num(p.meta);
+    return { p: p, v: v, meta: meta, proj: v / P.dh * P.dias, precisa: meta > 0 ? Math.max(0, meta - v) / P.rest : 0, hoje: hj[p.nome] || 0, semana: sm[p.nome] || 0 };
+  }).sort(function (a, b) { return b.proj - a.proj || b.v - a.v; }).map(function (x, k) { x.pos = k + 1; return x; });
+}
+function cartaoPessoaProj(x, k, P, linhas) {
+  // em colunas: 1º, 2º, 3º… descem pela esquerda e continuam na direita
+  var left = Math.floor(k / linhas) * 918, top = (k % linhas) * 206;
+  var esc_ = Math.max(x.meta, x.proj, x.v, 1) * 1.06, bate = x.meta > 0 && x.proj >= x.meta;
+  var sub = (x.meta > 0 ? rsK(x.v) + " de " + rsK(x.meta) : "vendeu " + rsK(x.v)) + (x.hoje ? " · hoje " + rsK(x.hoje) : "");
+  return '<div class="pn pj-pes ani' + (bate ? " bate" : "") + '" style="left:' + left + 'px;top:' + top + 'px">' +
+    '<span class="pj-pos">' + (x.pos) + 'º</span>' + avatar(x.p, 92, bate ? ANEL[1] : ANEL.emp) +
+    '<div class="pj-pes-n"><b>' + esc(nomeCurto(x.p.nome)) + '</b><span>' + sub + '</span>' +
+    '<div class="pj-pes-bar"><i class="p" style="width:' + Math.min(100, x.proj / esc_ * 100) + '%"></i><i class="v" style="width:' + Math.max(1, x.v / esc_ * 100) + '%"></i>' +
+    (x.meta > 0 ? '<u style="left:' + (x.meta / esc_ * 100) + '%"></u>' : '') + '</div></div>' +
+    '<div class="pj-pes-r"><small>Projeção</small><b class="tab ' + (bate ? "gO" : "gA") + '">' + rsK(x.proj) + '</b>' +
+    (x.meta > 0 ? (bate ? '<span class="sobe">passa a meta</span>' : '<span>precisa <b class="pj-prec">' + rs(x.precisa) + '</b>/dia</span>') : '<span>média ' + rs(x.v / P.dh) + '/dia</span>') +
+    '</div></div>';
+}
+function pagIndividual(i, d, pagina) {
+  var P = projTime(i, d), todos = pessoasProj(i, d), lote = todos.slice((pagina || 0) * POR_PAG_IND, ((pagina || 0) + 1) * POR_PAG_IND);
+  if (!lote.length) return '<section class="pg individual"><div class="pn pj-pes" style="left:0;top:0"><span class="pj-pos">1º</span>' + fantasma(92) +
+    '<div class="pj-pes-n"><b style="color:var(--ink3)">Em disputa</b><span>a 1ª venda de ' + nomeMes(d.mes) + ' já entra aqui com a projeção</span></div></div></section>';
+  var linhas = Math.max(1, Math.ceil(lote.length / 2));
+  return '<section class="pg individual">' + lote.map(function (x, k) { return cartaoPessoaProj(x, k, P, linhas); }).join("") + '</section>';
+}
+
+/* ---------- As duas empresas juntas ---------- */
+function pagJuntas() {
+  var a = DADOS[0], b = DADOS[1], Pa = projTime(0, a), Pb = projTime(1, b);
+  var v = Pa.v + Pb.v, meta = Pa.meta + Pb.meta, proj = Pa.proj + Pb.proj;
+  var esc_ = Math.max(meta, v, 1) * 1.04, pc = razao(v, meta);
+  function emp(k, Pk) {
+    var e = EMP[k], p = razao(Pk.v, Pk.meta);
+    return '<div class="jt-emp e' + k + '">' + lockup(k, 40) + '<div class="jt-emp-v tab">' + N("jt" + k + "v", Pk.v, "rs") + '</div>' +
+      '<div class="jt-emp-bar"><i style="width:' + Math.max(1, Math.min(100, p)) + '%;background:linear-gradient(90deg,' + e.cor + ',' + e.cor2 + ')"></i></div>' +
+      '<div class="jt-emp-s"><span>' + Math.round(p) + '% da meta de ' + rsK(Pk.meta) + '</span><span>projeção ' + rsK(Pk.proj) + '</span></div></div>';
+  }
+  var h = '<div class="pn jt-hero brilho ani"><div class="eb ouro">' + ic("trofeu") + 'Instructiva · as duas empresas em ' + nomeMes(a.mes) + '</div>' +
+    '<div class="jt-v tab gO fit">' + N("jtv", v, "rs") + '</div>' +
+    '<div class="jt-s">de <b>' + rsK(meta) + '</b> de meta juntas · <b class="tab">' + Math.round(pc) + '%</b></div>' +
+    '<div class="jt-s2">Projeção do mês <b class="tab">' + rsK(proj) + '</b></div>' +
+    '<div class="jt-emps">' + emp(0, Pa) + emp(1, Pb) + '</div>' +
+    '<div class="jt-bar"><div class="pj-bul-tr"></div>' +
+    '<div class="jt-seg" style="left:0;width:' + (Pa.v / esc_ * 100) + '%;background:linear-gradient(90deg,' + EMP[0].cor + ',' + EMP[0].cor2 + ')"></div>' +
+    '<div class="jt-seg" style="left:' + (Pa.v / esc_ * 100) + '%;width:' + (Pb.v / esc_ * 100) + '%;background:linear-gradient(90deg,' + EMP[1].cor + ',' + EMP[1].cor2 + ')"></div>' +
+    (meta > 0 ? '<div class="pj-bul-m" style="left:' + (meta / esc_ * 100) + '%"><span>Meta ' + rsK(meta) + '</span></div>' : '') + '</div>' +
+    '<div class="jt-leg"><span><i style="background:' + EMP[0].cor + '"></i>Cursos <b class="tab">' + rsK(Pa.v) + '</b></span><span><i style="background:' + EMP[1].cor + '"></i>Academy <b class="tab">' + rsK(Pb.v) + '</b></span></div></div>';
+  var t = [
+    ["sol", "Hoje", Pa.vh + Pb.vh, Pa.vh, Pb.vh, pl(G(a, "qtdHoje") + G(b, "qtdHoje"), "venda")],
+    ["calendario", "Esta semana", Pa.semV + Pb.semV, Pa.semV, Pb.semV, pl(G(a, "semanaQtd") + G(b, "semanaQtd"), "venda")],
+    ["trend", "Projeção do mês", proj, Pa.proj, Pb.proj, meta > 0 ? Math.round(razao(proj, meta)) + "% da meta juntas" : ""],
+    ["carteira", "Vendas no mês", G(a, "qtd") + G(b, "qtd"), G(a, "qtd"), G(b, "qtd"), "ticket médio " + rs((G(a, "qtd") + G(b, "qtd")) ? v / (G(a, "qtd") + G(b, "qtd")) : 0)]
+  ];
+  h += t.map(function (z, k) {
+    var ehQtd = k === 3, f = function (n) { return ehQtd ? String(Math.round(n)) : rsK(n); };
+    return '<div class="pn tile jt-tile ani" style="left:' + (k * 459) + 'px"><div class="eb">' + ic(z[0]) + z[1] + '</div>' +
+      '<b class="tab fit">' + (ehQtd ? N("jtq", z[2], "n") : rsK(z[2])) + '</b><span>' + z[5] + '</span>' +
+      '<div class="jt-split"><span><i style="background:' + EMP[0].cor + '"></i>Cursos <b class="tab">' + f(z[3]) + '</b></span><span><i style="background:' + EMP[1].cor + '"></i>Academy <b class="tab">' + f(z[4]) + '</b></span></div></div>';
+  }).join("");
+  return '<section class="pg juntas">' + h + '</section>';
+}
+function itensFaixaJuntas() {
+  var a = DADOS[0], b = DADOS[1], it = [];
+  if (!ok(a) || !ok(b)) return it;
+  var v = G(a, "venda") + G(b, "venda"), meta = G(a, "meta") + G(b, "meta");
+  it.push(["Juntas hoje", "<b>" + rs(G(a, "vendidoHoje") + G(b, "vendidoHoje")) + "</b> em " + pl(G(a, "qtdHoje") + G(b, "qtdHoje"), "venda")]);
+  it.push(["Cursos hoje", "<b>" + rs(G(a, "vendidoHoje")) + "</b>"]);
+  it.push(["Academy hoje", "<b>" + rs(G(b, "vendidoHoje")) + "</b>"]);
+  it.push(["Semana", "<b>" + rs(G(a, "semana") + G(b, "semana")) + "</b>"]);
+  it.push(["No mês", "<b>" + rs(v) + "</b>" + (meta > 0 ? " · " + Math.round(v / meta * 100) + "% da meta juntas" : "")]);
+  it.push(["Projeção juntas", "<b>" + rsK((G(a, "projecao") || 0) + (G(b, "projecao") || 0)) + "</b>"]);
+  return it;
+}
+
 /* ---------- mês a mês ---------- */
 function pagMeses(i, d) {
   var hs = histDe(i, d.mes).slice(-6), v = G(d, "venda"), proj = G(d, "projecao") || v;
@@ -1154,7 +1492,7 @@ function itensFaixa(i, d) {
 }
 var faixaAtual = "";
 function desenharFaixa(i) {
-  var html = itensFaixa(i, DADOS[i]).map(function (x) { return '<span class="tk-i"><em>' + x[0] + '</em>' + x[1] + '</span><i class="tk-s"></i>'; }).join("");
+  var html = (i === "juntas" ? itensFaixaJuntas() : itensFaixa(i, DADOS[i])).map(function (x) { return '<span class="tk-i"><em>' + x[0] + '</em>' + x[1] + '</span><i class="tk-s"></i>'; }).join("");
   if (html === faixaAtual) return;
   faixaAtual = html;
   var trilho = $("trilho");
@@ -1598,6 +1936,12 @@ var empAplicada = -1;
 function aplicarEmpresa(i) {
   if (i === empAplicada) return;
   empAplicada = i;
+  if (i === "juntas") {
+    document.body.className = document.body.className.replace(/\bemp-\w+/g, "").trim() + " emp-juntas";
+    $("marcaEmp").textContent = "cursos + academy";
+    desenharFaixa(i);
+    return;
+  }
   document.body.className = document.body.className.replace(/\bemp-\w+/g, "").trim() + " emp-" + EMP[i].id;
   $("marcaEmp").textContent = EMP[i].marca.toLowerCase();
   desenharFaixa(i);
@@ -1613,7 +1957,8 @@ function desenharCaps() {
       else segs += '<i' + (i === atual && j < idx ? ' class="feito"' : '') + '></i>';
     });
     return tem ? '<div class="cap' + (i === atual ? " on" : "") + '"><span>' + EMP[i].marca.toLowerCase() + '</span><div class="segs">' + segs + '</div></div>' : '';
-  }).join("");
+  }).join("") + (paginas.some(function (p) { return p.tipo === "juntas"; }) ? '<div class="cap' + (atual === "juntas" ? " on" : "") + '"><span>juntas</span><div class="segs">' +
+    paginas.map(function (p, j) { return p.tipo !== "juntas" ? "" : j === idx ? '<i class="ag"><u style="animation-duration:' + durPag(p) + 'ms;animation-delay:-' + passou() + 'ms"></u></i>' : '<i></i>'; }).join("") + '</div></div>' : '');
 }
 function render(entrando) {
   var p = paginas[idx];
@@ -1670,7 +2015,7 @@ function irParaTelaPedida() {
   }
   return false;
 }
-function chavePg(p) { return p ? p.emp + "|" + p.tipo + "|" + String(p.setor || "").toLowerCase() : ""; }
+function chavePg(p) { return p ? p.emp + "|" + p.tipo + "|" + String(p.setor || "").toLowerCase() + "|" + (p.pagina || 0) : ""; }
 function trocarPaginas(nova) {
   var atual = chavePg(paginas[idx]), emp = empDaVez(), j = -1;
   paginas = nova;
@@ -1686,8 +2031,8 @@ function atualizouHistorico() {
 }
 function carregar() {
   var c = cfg();
-  Promise.all([0, 1].map(function (i) { return ATIVAS.indexOf(i) >= 0 ? puxar(c.sistemas[i], i) : Promise.resolve(null); })).then(function (ds) {
-    var erros = ds.filter(function (d) { return d && d.erro; }).map(function (d) { return d.erro; });
+  Promise.all([0, 1].map(function (i) { return puxar(c.sistemas[i], i); })).then(function (ds) {
+    var erros = ds.filter(function (d, i) { return ATIVAS.indexOf(i) >= 0 && d && d.erro; }).map(function (d) { return d.erro; });
     ds = ds.map(function (d, i) { if (ok(d)) { BOM[i] = d; return d; } return BOM[i] || d; });
     DADOS = ds;
     var nova = JSON.stringify(ds.map(function (d) { if (!d) return null; var x = {}; for (var k in d) if (k !== "atualizadoEm") x[k] = d[k]; return x; }));
@@ -1754,7 +2099,8 @@ $("bCfg").innerHTML = ic("engrenagem") + "<span>Configurar</span>";
 atualizarBotoes();
 
 function festaDemo(tipo) {
-  var i = empDaVez(), d = DADOS[i], rk = comerciais(d), p = rk[1] || rk[0] || { nome: "Ana Ribeiro" };
+  var i = empDaVez(); if (typeof i !== "number") i = ATIVAS[0];
+  var d = DADOS[i], rk = comerciais(d), p = rk[1] || rk[0] || { nome: "Ana Ribeiro" };
   var base = { emp: i, nome: p.nome, foto: p.foto, mes: (d && d.mes) || mesAtual() };
   if (tipo === "venda") { base.tipo = "venda"; base.valor = 1997; base.qtdDia = 3; base.valorDia = 5491; base.novas = 1; }
   else if (tipo === "liderDia") { base.tipo = "liderDia"; base.valor = 5491; base.qtd = 3; }
@@ -1905,6 +2251,14 @@ function demoDados(u, mes) {
   }
   return {
     mes: un.mes, diasNoMes: dias, diaHoje: dh, atualizadoEm: Date.now(),
+    // demo: as vendas de hoje espalhadas pelas horas do expediente que já passaram
+    expediente: { inicio: "08:00", fim: "18:00" },
+    porHoraHoje: (function () {
+      var hs = []; for (var hh = 0; hh < 24; hh++) hs.push({ h: hh, valor: 0, qtd: 0 });
+      var agoraH = Math.max(9, Math.min(18, new Date().getHours() + 1)), n = 0;
+      un.pessoas.forEach(function (p) { p.vendas.forEach(function (s2) { if (s2.dia === dh) { var hh = 8 + (n * 5 + s2.valor) % Math.max(1, agoraH - 8); n++; hs[hh].valor += s2.valor; hs[hh].qtd++; } }); });
+      return hs;
+    })(),
     geral: { venda: venda, recebido: venda * 0.38, qtd: qtd, meta: meta, pct: Math.round(venda / meta * 100), falta: Math.max(0, meta - venda),
       vendidoHoje: vendidoHoje, qtdHoje: qtdHoje, ontem: dh > 1 ? porDia[dh - 2].valor : 0, semana: sem, semanaQtd: semQ,
       mediaDia: venda / dh, projecao: Math.round(venda / dh * dias), diasRestantes: dias - dh },
