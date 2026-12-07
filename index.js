@@ -52,7 +52,7 @@ app.use((req, res, next) => {
 // Versão do sistema — pra CONFIRMAR qual código está no ar (abra /api/versao no navegador).
 // Se aqui aparecer a versão nova mas o bug continuar, o problema é outro; se aparecer
 // uma versão antiga (ou 404), o deploy não subiu de verdade.
-const VERSAO_SISTEMA = "v2.7.7-lista-move";
+const VERSAO_SISTEMA = "v2.11-tv-projecoes";
 
 /* ============================================================
    IDENTIFICAÇÃO DA UNIDADE (mesmo código, deploys separados)
@@ -2632,7 +2632,9 @@ app.get("/tv", (req, res) => {
 });
 
 // Painel Geral (TV) — link fixo pra abrir na TV: /painel-geral
-app.get(["/painel-geral", "/painel-geral.html"], (req, res) => {
+// v2.11: o link de sempre (/painel-geral, TV de Toledo) mostra só a Instructiva Cursos; /tv-academy só a Instructiva Academy;
+// /tv-todas alterna as duas. Em todos, a última tela é "As duas empresas juntas".
+app.get(["/painel-geral", "/painel-geral.html", "/tv-cursos", "/tv-academy", "/tv-todas"], (req, res) => {
   res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
   res.sendFile(path.join(__dirname, "static", "painel-geral.html"));
 });
