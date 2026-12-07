@@ -1312,8 +1312,25 @@ export function instalarVendas({ app, getDb, saveDB, saveSoon, proximoId, auth, 
       pct: x.meta > 0 ? Math.round((x.valor / x.meta) * 100) : 0,
     })).sort((a, b) => b.valor - a.valor);
 
+    // ---- v2.11 (painel da TV): vendas de HOJE hora a hora + expediente, pras telas de projeção ----
+    // a hora é a de quando a venda foi LANÇADA (criadoEm); venda de hoje lançada antes de hoje entra no início do expediente
+    let porHoraHoje = null, expediente = null;
+    if (ehMesAtual) {
+      const hz = (db.waConfig && db.waConfig.horario) || null, dw = new Date().getDay();
+      const dHz = hz && hz.dias ? (hz.dias[dw] || hz.dias[String(dw)]) : null;
+      expediente = hz && hz.enabled && dHz && dHz.on && dHz.inicio && dHz.fim
+        ? { inicio: dHz.inicio, fim: dHz.fim, configurado: true } : { inicio: "08:00", fim: "18:00", configurado: false };
+      const hIni = Math.max(0, Math.min(23, parseInt(expediente.inicio, 10) || 8));
+      porHoraHoje = Array.from({ length: 24 }, (_, h) => ({ h, valor: 0, qtd: 0 }));
+      vendasHoje.forEach((v) => {
+        const t = Number(v.criadoEm) || 0;
+        const b = porHoraHoje[t >= inicioHoje && t < fimHoje ? new Date(t).getHours() : hIni];
+        b.valor += num(v.valor); b.qtd++;
+      });
+    }
+
     res.json({
-      mes, atualizadoEm: Date.now(), diasNoMes, diaHoje, equipes,
+      mes, atualizadoEm: Date.now(), diasNoMes, diaHoje, equipes, porHoraHoje, expediente,
       destaque, perseguidores, vendasHojeQtd: vendasHoje.length,
       geral: {
         venda, recebido, qtd: doMes.length, meta: metaTotal,
