@@ -2717,7 +2717,7 @@ function ModalDisparo({ isGer = true, numeros, showToast, onClose, onDone, prese
         if (p.clientes) partes.push(p.clientes + " já " + (p.clientes > 1 ? "são alunos" : "é aluno"));
         if (p.saiu) partes.push(p.saiu + " pediu pra sair");
         const motivo = partes.length ? " Pulados: " + partes.join(", ") + "." : "";
-        if (!r.total) { alert("Ninguém recebeu esse disparo com a IA." + motivo + "\n\nPara testar com o seu número: abra a conversa dele na Caixa de entrada, clique em Encerrar atendimento e dispare de novo."); }
+        if (!r.total) { alert("Ninguém recebeu esse disparo com a IA." + motivo); }
         else showToast(`Disparo com a IA${r.ia ? " (" + r.ia + ")" : ""} para ${r.total} contato(s).${motivo}`);
       }
       else showToast(`Disparo iniciado para ${r.total} contato(s)!`);
@@ -2990,7 +2990,7 @@ function ModalDisparo({ isGer = true, numeros, showToast, onClose, onDone, prese
                 )}
                 <span style={{ fontSize: 12, color: "var(--muted)", marginTop: 5, display: "block" }}>
                   {destinoLeads === "ia"
-                    ? "A IA conversa com quem responder, faz as perguntas de qualificação e passa pro vendedor da vez, com uma nota, pelo mesmo número. Quem pediu pra sair, quem já é cliente e quem já está em atendimento são pulados."
+                    ? "Cada disparo começa uma conversa nova com a IA. Ela faz as perguntas e passa pro vendedor pelo mesmo número, com uma nota. Se a pessoa já tem um vendedor, volta pra ele; senão, vai pro vendedor da vez. Só ficam de fora quem pediu pra sair e quem já é aluno."
                     : destinoLeads === "eu"
                     ? "Todo mundo que responder esse disparo cai na SUA caixa de entrada e fica no seu nome."
                     : destinoLeads === "vendedor"

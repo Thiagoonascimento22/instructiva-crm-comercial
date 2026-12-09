@@ -184,6 +184,24 @@ export function instalarEngenharia(ctx) {
     for (const c of Object.values(db.waChats || {})) if (c && c.eng && c.eng.estado === "com_vendedor" && c.vendedorId === uid && !c.encerrado && !c.eng.vendaEm) n++;
     return n;
   }
+  function donoConhecido(chat) {
+    const k = chaveFone(chat.numero), corte = Date.now() - 30 * 86400000;
+    let dono = null, ts = 0;
+    const ver = (uid, t) => { if (uid && (t || 0) > corte && (t || 0) > ts) { dono = uid; ts = t; } };
+    for (const a of chat.engAnteriores || []) ver(a.vendedorId, a.em);
+    for (const c of Object.values(db.waChats || {})) if (c && c !== chat && c.canal === "oficial" && c.vendedorId && chaveFone(c.numero) === k) ver(c.vendedorId, c.atualizadoEm);
+    for (const l of db.oficial.crmLeads || []) if (l && l.vendedorId && l.telefone && l.etapa !== "perdido" && chaveFone(l.telefone) === k) ver(l.vendedorId, l.atualizadoEm);
+    return dono;
+  }
+  // passa pra quem já atende essa pessoa (se estiver no rodízio e com espaço); senão, o rodízio normal
+  function vendedorParaPassar(chat, excluir = []) {
+    const dono = donoConhecido(chat);
+    if (dono && !excluir.includes(dono)) {
+      const v = vendedoresElegiveis().find((x) => x.id === dono);
+      if (v && abertosDe(v.id) < (Number(cfg().limiteAbertos) || 9999)) return v;
+    }
+    return escolherVendedor(excluir);
+  }
   function escolherVendedor(excluir = []) {
     const todos = vendedoresElegiveis();
     if (!todos.length) return null;
@@ -230,7 +248,8 @@ export function instalarEngenharia(ctx) {
     const pul = { saiu: 0, clientes: 0, emAtendimento: 0 };
     const ehIA = campanha.destinoLeads === "ia";
     const clientes = ehIA && c.pularClientes ? conjuntoClientes() : null;
-    const emAt = ehIA && c.pularEmAtendimentoDias > 0 ? conjuntoEmAtendimento(Number(c.pularEmAtendimentoDias)) : null;
+    // v3.4.4 (pedido do dono): o disparo com a IA sempre começa uma conversa nova; quem já tem vendedor volta pra ele quando a IA passar
+    const emAt = null;
     campanha.pendentes = (campanha.pendentes || []).filter((x) => {
       const k = chaveFone(x.telefone);
       if (c.optout[k]) { pul.saiu++; return false; }
@@ -246,10 +265,16 @@ export function instalarEngenharia(ctx) {
   /* ---------------- disparo: marca a conversa como da IA ---------------- */
   function marcarDisparo(chat, campanha) {
     if (campanha.destinoLeads !== "ia") return;
+    const novoCiclo = !chat.eng || chat.eng.campanhaId !== campanha.id;
+    if (chat.eng && novoCiclo) {
+      if (!Array.isArray(chat.engAnteriores)) chat.engAnteriores = [];
+      chat.engAnteriores.push({ campanhaId: chat.eng.campanhaId || null, estado: chat.eng.estado || null, vendedorId: chat.vendedorId || null, resumo: (chat.eng.nota && chat.eng.nota.resumo) || chat.eng.resumo || null, em: chat.atualizadoEm || chat.eng.disparadoEm || Date.now() });
+      chat.engAnteriores = chat.engAnteriores.slice(-5);
+    }
     chat.vendedorId = null; chat.vendedorNome = "";
     chat.iaId = null; chat.iaPausada = false;
-    const antes = chat.eng && chat.eng.estado;
-    if (!chat.eng || !["qualificando", "fila", "com_vendedor"].includes(antes)) {
+    chat.encerrado = false; // v3.4.4: o disparo com a IA sempre começa uma conversa nova (reabre se estava encerrada)
+    if (novoCiclo) {
       const ent = etapaEntradaIA();
       chat.eng = { estado: "aguardando", campanhaId: campanha.id, agenteId: campanha.agenteId || null, disparadoEm: Date.now(), numeroId: campanha.numeroId, tentativas: [], qualificacao: {}, campos: {}, custoUSD: 0, respostasIA: 0, etapaId: ent ? ent.id : null, atividades: [] };
       registrarAtividade(chat, { tipo: "campanha", autor: "sistema", descricao: "Recebeu o disparo “" + campanha.nome + "”" });
@@ -492,7 +517,7 @@ export function instalarEngenharia(ctx) {
           if (calado) return `O time está fora do horário (${textoHorario()}). ${avisoCurto}no próximo horário de atendimento.`;
           return `O time está fora do horário (${textoHorario()}). Não apresente consultor. Diga numa mensagem curta que um consultor vai falar com ele aqui mesmo assim que o atendimento abrir.`;
         }
-        const v = escolherVendedor([]);
+        const v = vendedorParaPassar(chat, []);
         if (!v) {
           e.estado = "fila"; e.filaMotivo = "ninguém livre"; e.filaEm = Date.now();
           if (calado) return "Nenhum vendedor livre agora; a equipe foi avisada. " + avisoCurto + "daqui a pouco.";
@@ -645,7 +670,7 @@ export function instalarEngenharia(ctx) {
   function atribuir(chat, v, origem) {
     const e = chat.eng, agora = Date.now();
     const anterior = chat.vendedorId;
-    chat.vendedorId = v.id; chat.vendedorNome = v.nome; chat.atribuidoEm = agora;
+    chat.vendedorId = v.id; chat.vendedorNome = v.nome; chat.atribuidoEm = agora; chat.encerrado = false;
     chat.respondeu = true; chat.naoLidas = Math.max(1, chat.naoLidas || 0); chat.atualizadoEm = agora;
     v.oficialLeadsRecebidos = (v.oficialLeadsRecebidos || 0) + 1;
     e.estado = "com_vendedor"; e.vendedorId = v.id; e.passadoEm = e.passadoEm || agora;
@@ -791,7 +816,7 @@ export function instalarEngenharia(ctx) {
     if (fila.length && dentroHorario(agora)) {
       fila.sort((a, b) => (a.eng.filaEm || 0) - (b.eng.filaEm || 0));
       for (const chat of fila) {
-        const v = escolherVendedor([]);
+        const v = vendedorParaPassar(chat, []);
         if (!v) break;
         atribuir(chat, v, "fila");
         avisarVendedor(chat);
