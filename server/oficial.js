@@ -55,7 +55,7 @@ function registrarErroMidia(etapa, msg) {
 }
 function registrarOkMidia() { SAUDE_MIDIA.ultimoOkEm = Date.now(); SAUDE_MIDIA.falhasSeguidas = 0; }
 
-export function instalarCanalOficial({ versaoConversa, app, getDb, saveDB, saveSoon, proximoId, auth, gerenteOnly, MEDIA_DIR, fs, path }) {
+export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, saveDB, saveSoon, proximoId, auth, gerenteOnly, MEDIA_DIR, fs, path }) {
   // O index.js REATRIBUI o objeto db dentro de loadDB(). Por isso resolvemos
   // o db dinamicamente via Proxy: todo acesso db.x lê/escreve no objeto atual.
   const db = new Proxy({}, {
@@ -5879,11 +5879,162 @@ export function instalarCanalOficial({ versaoConversa, app, getDb, saveDB, saveS
     return res.sendStatus(403);
   });
 
-  app.post("/api/oficial/webhook", async (req, res) => {
-    // responde 200 sempre e rápido (a Meta exige)
-    res.sendStatus(200);
-    try {
-      const body = req.body || {};
+  /* ============================================================
+     v3.0 · FILA DO WEBHOOK
+     - mensagem repetida (mesmo id da Meta) é ignorada;
+     - no modo Postgres: o evento é guardado ANTES de processar (se o servidor
+       cair no meio, o boot reprocessa) e cada contato anda na sua própria fila
+       (mensagens do mesmo lead em ordem; leads diferentes em paralelo, até 8).
+     ============================================================ */
+  const _vistasMem = new Map();
+  async function mensagemNova(wamid) {
+    if (!wamid) return true;
+    if (_vistasMem.has(wamid)) return false;
+    _vistasMem.set(wamid, Date.now());
+    if (_vistasMem.size > 200000) { let n = 0; for (const k of _vistasMem.keys()) { _vistasMem.delete(k); if (++n >= 20000) break; } }
+    if (armazem && armazem.ativo) { try { return await armazem.marcarVista(wamid); } catch (_) { return true; } }
+    return true;
+  }
+  const _filasConversa = new Map();
+  let _rodandoWh = 0;
+  const _esperaWh = [];
+  function _comLimite(fn) {
+    return new Promise((ok, erro) => {
+      const rodar = () => {
+        _rodandoWh++;
+        Promise.resolve().then(fn).then(ok, erro).finally(() => { _rodandoWh--; const prox = _esperaWh.shift(); if (prox) prox(); });
+      };
+      if (_rodandoWh < 8) rodar(); else _esperaWh.push(rodar);
+    });
+  }
+  function naFilaDaConversa(chave, fn) {
+    const anterior = _filasConversa.get(chave) || Promise.resolve();
+    const p = anterior.catch(() => {}).then(() => _comLimite(fn));
+    _filasConversa.set(chave, p);
+    p.catch(() => {}).finally(() => { if (_filasConversa.get(chave) === p) _filasConversa.delete(chave); });
+    return p;
+  }
+
+  // processa UMA mensagem recebida de um lead (antes ficava dentro do webhook)
+  async function processarMensagemEntrada(numeroCfg, m, nomes) {
+    const telefone = m.from; // já vem com DDI
+    const nome = nomes[telefone] || telefone;
+    // tenta casar com uma conversa de disparo já existente (tolera 9º dígito)
+    let chat = acharChatTolerante(numeroCfg.id, telefone);
+    if (!chat) chat = acharOuCriarChat(numeroCfg.id, telefone, nome);
+    if (nome && nome !== telefone) chat.nome = nome;
+
+    // extrai o conteúdo por tipo
+    let content = "";
+    let midiaTipo = "text";   // text | image | audio | video | document
+    let midiaArquivo = null;  // nome do arquivo salvo no volume
+    let midiaMime = null;
+    let midiaFilename = null; // nome original (documentos)
+    let transcricao = null;   // texto do áudio (pra IA e pra exibir)
+    let mediaIdMeta = null;
+
+    if (m.type === "text") content = (m.text && m.text.body) || "";
+    else if (m.type === "button") content = (m.button && m.button.text) || "";
+    else if (m.type === "interactive") {
+      const it = m.interactive || {};
+      content = (it.button_reply && it.button_reply.title) ||
+                (it.list_reply && it.list_reply.title) || "";
+    }
+    else if (m.type === "image") {
+      content = (m.image && m.image.caption) ? m.image.caption : "📷 Foto";
+      midiaTipo = "image"; mediaIdMeta = m.image && m.image.id;
+    }
+    else if (m.type === "audio") {
+      content = "🎤 Áudio";
+      midiaTipo = "audio"; mediaIdMeta = m.audio && m.audio.id;
+    }
+    else if (m.type === "video") {
+      content = (m.video && m.video.caption) ? m.video.caption : "🎬 Vídeo";
+      midiaTipo = "video"; mediaIdMeta = m.video && m.video.id;
+    }
+    else if (m.type === "document") {
+      midiaFilename = (m.document && m.document.filename) || "Documento";
+      content = "📄 " + midiaFilename;
+      midiaTipo = "document"; mediaIdMeta = m.document && m.document.id;
+    }
+    else if (m.type === "sticker") {
+      content = "[figurinha]";
+      midiaTipo = "image"; mediaIdMeta = m.sticker && m.sticker.id;
+    }
+    else if (m.type === "reaction") {
+      const emoji = (m.reaction && m.reaction.emoji) || "";
+      content = emoji ? ("reagiu com " + emoji) : "removeu a reação";
+    }
+    else content = "[" + m.type + "]";
+
+    // baixa o arquivo de mídia (foto, áudio, vídeo, documento) pro volume
+    if (mediaIdMeta && midiaTipo !== "text") {
+      try {
+        const baixado = await baixarMidiaMeta(numeroCfg, mediaIdMeta);
+        if (baixado) {
+          midiaArquivo = baixado.arquivo;
+          midiaMime = baixado.mimetype;
+          // áudio -> transcreve pra IA "ouvir" e pra exibir
+          if (midiaTipo === "audio") {
+            transcricao = await transcreverAudio(baixado.buffer, baixado.mimetype);
+          }
+        }
+      } catch (_) {}
+    }
+
+    const ts = m.timestamp ? Number(m.timestamp) * 1000 : Date.now();
+    // mensagem rica (texto + mídia + transcrição)
+    const msgObj = { role: "them", content, ts };
+    if (midiaTipo !== "text") {
+      msgObj.tipo = midiaTipo;
+      if (mediaIdMeta) msgObj.mediaId = mediaIdMeta;   // se o download falhou agora, dá pra baixar depois
+      if (midiaArquivo) msgObj.arquivo = midiaArquivo;
+      if (midiaMime) msgObj.mimetype = midiaMime;
+      if (midiaFilename) msgObj.filename = midiaFilename;
+      msgObj.mid = m.id || ("of" + ts);
+    }
+    if (transcricao) msgObj.transcricao = transcricao;
+    chat.mensagens.push(msgObj);
+    if (mediaIdMeta && !midiaArquivo) agendarNovoDownload(numeroCfg, chat.id, msgObj.mid);
+    chat.ultimaMsgLeadId = m.id || null; // pro indicador "digitando"
+    if (chat.mensagens.length > 300) chat.mensagens = chat.mensagens.slice(-300);
+    chat.naoLidas = (chat.naoLidas || 0) + 1;
+    chat.atualizadoEm = ts;
+
+    // conta "responderam" na campanha (só a 1ª resposta de cada lead daquela campanha)
+    if (chat.origemDisparo && chat.campanhaId && !chat.jaContouResposta) {
+      chat.jaContouResposta = true;
+      chat.respondeu = true;
+      const camp = (db.oficial.campanhas || []).find((x) => x.id === chat.campanhaId);
+      if (camp) camp.responderam = (camp.responderam || 0) + 1;
+    } else if (chat.origemDisparo) {
+      // garante que conversas de disparo fiquem visíveis ao vendedor após responder
+      chat.respondeu = true;
+    }
+
+    // ===== IA por campanha OU distribuição pro vendedor =====
+    // se a conversa ainda não tem IA, NÃO tem dono humano, e o NÚMERO tem uma IA padrão, atribui ela.
+    // IMPORTANTE: se a conversa já é de um vendedor (ex.: disparo "fica comigo"/atribuição manual),
+    // a IA padrão NÃO assume — senão a conversa sumiria da Caixa de entrada do vendedor. A IA padrão
+    // do número só entra em lead NOVO/sem dono.
+    // A IA padrão do número NUNCA assume conversa de disparo nem conversa que já
+    // tem dono — ela só entra em lead NOVO/sem dono que não veio de disparo.
+    // (Disparo é sempre do vendedor; a IA não pode roubar/esconder isso dele.)
+    if (!chat.iaId && !chat.vendedorId && !chat.origemDisparo && numeroCfg.iaId) {
+      const iaPadrao = (db.oficial.ias || []).find((x) => x.id === numeroCfg.iaId && x.ativa);
+      if (iaPadrao) { chat.iaId = numeroCfg.iaId; chat.iaPausada = false; }
+    }
+    const temIA = chat.iaId && !chat.iaPausada;
+    if (temIA) {
+      // responde de forma assíncrona (não trava o webhook; a Meta espera 200 rápido)
+      rodarIA(chat, numeroCfg);
+    } else if (!chat.vendedorId) {
+      atribuirLead(chat);
+    }
+  }
+
+  async function processarWebhook(body, jaRepassado, reprocesso) {
+    if (!reprocesso) {
       // === diagnóstico: guarda as últimas chamadas recebidas (pra depurar) ===
       if (!db.oficial.webhookLog) db.oficial.webhookLog = [];
       db.oficial.webhookLog.unshift({
@@ -5908,7 +6059,7 @@ export function instalarCanalOficial({ versaoConversa, app, getDb, saveDB, saveS
       // A Meta manda tudo pra UM sistema (o que a URL aponta). Esse sistema repassa
       // pros outros o MESMO evento; cada um processa só os números dele e ignora o resto.
       // O marcador ?fwd=1 garante repasse de UM salto só (nunca vira loop).
-      if (req.query.fwd !== "1") {
+      if (!jaRepassado) {
         const destinos = (db.oficial.webhookReenvio || []).filter((u) => /^https?:\/\//i.test(u));
         if (destinos.length) {
           const corpo = JSON.stringify(body);
@@ -5925,206 +6076,125 @@ export function instalarCanalOficial({ versaoConversa, app, getDb, saveDB, saveS
           }
         }
       }
+    }
+    if (body.object === "instagram") { if (!reprocesso) await processarWebhookIG(body); return; }
+    if (body.object !== "whatsapp_business_account") return;
+    const tarefas = [];
+    for (const entry of body.entry || []) {
+      for (const ch of entry.changes || []) {
+        const val = ch.value || {};
+        // QUALIDADE do número mudou (a Meta avisa quando sobe/cai) -> re-puxa de todos
+        if (ch.field === "phone_number_quality_update") {
+          if (reprocesso) continue;
+          console.log("[oficial] webhook de QUALIDADE recebido:", JSON.stringify(val).slice(0, 180));
+          try { await atualizarQualidadeTodos(); } catch (_) {}
+          continue;
+        }
+        const phoneNumberId = (val.metadata && val.metadata.phone_number_id) || "";
+        // acha qual número do pool recebeu
+        const numeroCfg = (db.oficial.numeros || []).find((n) => n.phoneNumberId === phoneNumberId);
+        if (!numeroCfg) continue;
 
-      if (body.object === "instagram") { await processarWebhookIG(body); return; }
-      if (body.object !== "whatsapp_business_account") return;
-      for (const entry of body.entry || []) {
-        for (const ch of entry.changes || []) {
-          const val = ch.value || {};
-          // QUALIDADE do número mudou (a Meta avisa quando sobe/cai) -> re-puxa de todos
-          if (ch.field === "phone_number_quality_update") {
-            console.log("[oficial] webhook de QUALIDADE recebido:", JSON.stringify(val).slice(0, 180));
-            try { await atualizarQualidadeTodos(); } catch (_) {}
-            continue;
-          }
-          const phoneNumberId = (val.metadata && val.metadata.phone_number_id) || "";
-          // acha qual número do pool recebeu
-          const numeroCfg = (db.oficial.numeros || []).find((n) => n.phoneNumberId === phoneNumberId);
-          if (!numeroCfg) continue;
+        // mapa de nomes (pushName) que a Meta manda em contacts
+        const nomes = {};
+        (val.contacts || []).forEach((c) => {
+          if (c.wa_id) nomes[c.wa_id] = (c.profile && c.profile.name) || "";
+        });
 
-          // mapa de nomes (pushName) que a Meta manda em contacts
-          const nomes = {};
-          (val.contacts || []).forEach((c) => {
-            if (c.wa_id) nomes[c.wa_id] = (c.profile && c.profile.name) || "";
-          });
+        for (const m of val.messages || []) {
+          const tarefa = async () => {
+            if (!(await mensagemNova(m.id))) { if (armazem) armazem.contarDuplicada(); return; }
+            await processarMensagemEntrada(numeroCfg, m, nomes);
+          };
+          if (armazem && armazem.ativo) tarefas.push(naFilaDaConversa(numeroCfg.id + "::" + String(m.from || "").slice(-8), tarefa));
+          else await tarefa();
+        }
+        if (reprocesso) continue; // status já foi contado antes (não conta duas vezes)
 
-          for (const m of val.messages || []) {
-            const telefone = m.from; // já vem com DDI
-            const nome = nomes[telefone] || telefone;
-            // tenta casar com uma conversa de disparo já existente (tolera 9º dígito)
-            let chat = acharChatTolerante(numeroCfg.id, telefone);
-            if (!chat) chat = acharOuCriarChat(numeroCfg.id, telefone, nome);
-            if (nome && nome !== telefone) chat.nome = nome;
-
-            // extrai o conteúdo por tipo
-            let content = "";
-            let midiaTipo = "text";   // text | image | audio | video | document
-            let midiaArquivo = null;  // nome do arquivo salvo no volume
-            let midiaMime = null;
-            let midiaFilename = null; // nome original (documentos)
-            let transcricao = null;   // texto do áudio (pra IA e pra exibir)
-            let mediaIdMeta = null;
-
-            if (m.type === "text") content = (m.text && m.text.body) || "";
-            else if (m.type === "button") content = (m.button && m.button.text) || "";
-            else if (m.type === "interactive") {
-              const it = m.interactive || {};
-              content = (it.button_reply && it.button_reply.title) ||
-                        (it.list_reply && it.list_reply.title) || "";
-            }
-            else if (m.type === "image") {
-              content = (m.image && m.image.caption) ? m.image.caption : "📷 Foto";
-              midiaTipo = "image"; mediaIdMeta = m.image && m.image.id;
-            }
-            else if (m.type === "audio") {
-              content = "🎤 Áudio";
-              midiaTipo = "audio"; mediaIdMeta = m.audio && m.audio.id;
-            }
-            else if (m.type === "video") {
-              content = (m.video && m.video.caption) ? m.video.caption : "🎬 Vídeo";
-              midiaTipo = "video"; mediaIdMeta = m.video && m.video.id;
-            }
-            else if (m.type === "document") {
-              midiaFilename = (m.document && m.document.filename) || "Documento";
-              content = "📄 " + midiaFilename;
-              midiaTipo = "document"; mediaIdMeta = m.document && m.document.id;
-            }
-            else if (m.type === "sticker") {
-              content = "[figurinha]";
-              midiaTipo = "image"; mediaIdMeta = m.sticker && m.sticker.id;
-            }
-            else if (m.type === "reaction") {
-              const emoji = (m.reaction && m.reaction.emoji) || "";
-              content = emoji ? ("reagiu com " + emoji) : "removeu a reação";
-            }
-            else content = "[" + m.type + "]";
-
-            // baixa o arquivo de mídia (foto, áudio, vídeo, documento) pro volume
-            if (mediaIdMeta && midiaTipo !== "text") {
-              try {
-                const baixado = await baixarMidiaMeta(numeroCfg, mediaIdMeta);
-                if (baixado) {
-                  midiaArquivo = baixado.arquivo;
-                  midiaMime = baixado.mimetype;
-                  // áudio -> transcreve pra IA "ouvir" e pra exibir
-                  if (midiaTipo === "audio") {
-                    transcricao = await transcreverAudio(baixado.buffer, baixado.mimetype);
-                  }
-                }
-              } catch (_) {}
-            }
-
-            const ts = m.timestamp ? Number(m.timestamp) * 1000 : Date.now();
-            // mensagem rica (texto + mídia + transcrição)
-            const msgObj = { role: "them", content, ts };
-            if (midiaTipo !== "text") {
-              msgObj.tipo = midiaTipo;
-              if (mediaIdMeta) msgObj.mediaId = mediaIdMeta;   // se o download falhou agora, dá pra baixar depois
-              if (midiaArquivo) msgObj.arquivo = midiaArquivo;
-              if (midiaMime) msgObj.mimetype = midiaMime;
-              if (midiaFilename) msgObj.filename = midiaFilename;
-              msgObj.mid = m.id || ("of" + ts);
-            }
-            if (transcricao) msgObj.transcricao = transcricao;
-            chat.mensagens.push(msgObj);
-            if (mediaIdMeta && !midiaArquivo) agendarNovoDownload(numeroCfg, chat.id, msgObj.mid);
-            chat.ultimaMsgLeadId = m.id || null; // pro indicador "digitando"
-            if (chat.mensagens.length > 300) chat.mensagens = chat.mensagens.slice(-300);
-            chat.naoLidas = (chat.naoLidas || 0) + 1;
-            chat.atualizadoEm = ts;
-
-            // conta "responderam" na campanha (só a 1ª resposta de cada lead daquela campanha)
-            if (chat.origemDisparo && chat.campanhaId && !chat.jaContouResposta) {
-              chat.jaContouResposta = true;
-              chat.respondeu = true;
-              const camp = (db.oficial.campanhas || []).find((x) => x.id === chat.campanhaId);
-              if (camp) camp.responderam = (camp.responderam || 0) + 1;
-            } else if (chat.origemDisparo) {
-              // garante que conversas de disparo fiquem visíveis ao vendedor após responder
-              chat.respondeu = true;
-            }
-
-            // ===== IA por campanha OU distribuição pro vendedor =====
-            // se a conversa ainda não tem IA, NÃO tem dono humano, e o NÚMERO tem uma IA padrão, atribui ela.
-            // IMPORTANTE: se a conversa já é de um vendedor (ex.: disparo "fica comigo"/atribuição manual),
-            // a IA padrão NÃO assume — senão a conversa sumiria da Caixa de entrada do vendedor. A IA padrão
-            // do número só entra em lead NOVO/sem dono.
-            // A IA padrão do número NUNCA assume conversa de disparo nem conversa que já
-            // tem dono — ela só entra em lead NOVO/sem dono que não veio de disparo.
-            // (Disparo é sempre do vendedor; a IA não pode roubar/esconder isso dele.)
-            if (!chat.iaId && !chat.vendedorId && !chat.origemDisparo && numeroCfg.iaId) {
-              const iaPadrao = (db.oficial.ias || []).find((x) => x.id === numeroCfg.iaId && x.ativa);
-              if (iaPadrao) { chat.iaId = numeroCfg.iaId; chat.iaPausada = false; }
-            }
-            const temIA = chat.iaId && !chat.iaPausada;
-            if (temIA) {
-              // responde de forma assíncrona (não trava o webhook; a Meta espera 200 rápido)
-              rodarIA(chat, numeroCfg);
-            } else if (!chat.vendedorId) {
-              atribuirLead(chat);
-            }
-          }
-
-          // ===== STATUS de entrega (delivered/read) das mensagens de disparo =====
-          for (const st of val.statuses || []) {
-            const mid = st.id;
-            // --- pauzinhos: atualiza o status da mensagem individual (enviado/entregue/lido) ---
-            const chatIdMsg = db.oficial.wamidChat && db.oficial.wamidChat[mid];
-            if (chatIdMsg && db.waChats[chatIdMsg]) {
-              const msg = (db.waChats[chatIdMsg].mensagens || []).find((x) => x.wamid === mid);
-              if (msg) {
-                const ordem = { sent: 1, delivered: 2, read: 3 };
-                if (st.status === "failed") {
-                  msg.status = "failed";
-                  // guarda o PORQUÊ, pra tela poder explicar em vez de só "não entregue"
-                  const e0 = (st.errors && st.errors[0]) || {};
-                  const det = (e0.error_data && e0.error_data.details) || "";
-                  msg.erroCodigo = e0.code || null;
-                  msg.erro = [e0.title || e0.message, det].filter(Boolean).join(" — ") || ("erro " + (e0.code || "?"));
-                } else if ((ordem[st.status] || 0) > (ordem[msg.status] || 0)) {
-                  msg.status = st.status;
-                  const quando = st.timestamp ? Number(st.timestamp) * 1000 : Date.now();
-                  if (st.status === "read") msg.lidoEm = quando;
-                  else if (st.status === "delivered") msg.entregueEm = quando;
-                }
+        // ===== STATUS de entrega (delivered/read) das mensagens de disparo =====
+        for (const st of val.statuses || []) {
+          const mid = st.id;
+          // --- pauzinhos: atualiza o status da mensagem individual (enviado/entregue/lido) ---
+          const chatIdMsg = db.oficial.wamidChat && db.oficial.wamidChat[mid];
+          if (chatIdMsg && db.waChats[chatIdMsg]) {
+            const msg = (db.waChats[chatIdMsg].mensagens || []).find((x) => x.wamid === mid);
+            if (msg) {
+              const ordem = { sent: 1, delivered: 2, read: 3 };
+              if (st.status === "failed") {
+                msg.status = "failed";
+                // guarda o PORQUÊ, pra tela poder explicar em vez de só "não entregue"
+                const e0 = (st.errors && st.errors[0]) || {};
+                const det = (e0.error_data && e0.error_data.details) || "";
+                msg.erroCodigo = e0.code || null;
+                msg.erro = [e0.title || e0.message, det].filter(Boolean).join(" — ") || ("erro " + (e0.code || "?"));
+              } else if ((ordem[st.status] || 0) > (ordem[msg.status] || 0)) {
+                msg.status = st.status;
+                const quando = st.timestamp ? Number(st.timestamp) * 1000 : Date.now();
+                if (st.status === "read") msg.lidoEm = quando;
+                else if (st.status === "delivered") msg.entregueEm = quando;
               }
             }
-            const campId = db.oficial.msgCampanha && db.oficial.msgCampanha[mid];
-            if (!campId) continue;
-            const camp = (db.oficial.campanhas || []).find((x) => x.id === campId);
-            if (!camp) continue;
-            // dedup: não conta o mesmo (mensagem + status) duas vezes
-            if (!db.oficial.statusVistos) db.oficial.statusVistos = {};
-            const chave = mid + ":" + st.status;
-            if (db.oficial.statusVistos[chave]) continue;
-            db.oficial.statusVistos[chave] = 1;
+          }
+          const campId = db.oficial.msgCampanha && db.oficial.msgCampanha[mid];
+          if (!campId) continue;
+          const camp = (db.oficial.campanhas || []).find((x) => x.id === campId);
+          if (!camp) continue;
+          // dedup: não conta o mesmo (mensagem + status) duas vezes
+          if (!db.oficial.statusVistos) db.oficial.statusVistos = {};
+          const chave = mid + ":" + st.status;
+          if (db.oficial.statusVistos[chave]) continue;
+          db.oficial.statusVistos[chave] = 1;
 
-            if (st.status === "delivered") {
-              camp.entregues = (camp.entregues || 0) + 1;
-            } else if (st.status === "read") {
-              camp.lidos = (camp.lidos || 0) + 1;
-            } else if (st.status === "failed") {
-              camp.falhas = (camp.falhas || 0) + 1;
-              if (camp.enviados > 0) camp.enviados--;
-              // v2.7: se a que falhou era imagem grátis (dentro das 24h), sai da conta das grátis
-              if (camp.gratis > 0 && chatIdMsg && db.waChats[chatIdMsg] && (db.waChats[chatIdMsg].mensagens || []).some((x) => x.wamid === mid && x.content === "[disparo] só imagem")) camp.gratis--;
-              // captura o MOTIVO da falha de entrega (vem em st.errors) — antes a gente jogava fora
-              const err = (st.errors && st.errors[0]) || {};
-              const motivo = err.message || err.title
-                || (err.error_data && err.error_data.details)
-                || ("erro " + (err.code || "?"));
-              camp.ultimoErro = (err.code ? "(#" + err.code + ") " : "") + motivo;
-              camp.ultimoErroEm = Date.now();
-              console.error("Falha ENTREGA camp '" + camp.nome + "' p/ " + (st.recipient_id || "?") + " : " + camp.ultimoErro);
-            }
+          if (st.status === "delivered") {
+            camp.entregues = (camp.entregues || 0) + 1;
+          } else if (st.status === "read") {
+            camp.lidos = (camp.lidos || 0) + 1;
+          } else if (st.status === "failed") {
+            camp.falhas = (camp.falhas || 0) + 1;
+            if (camp.enviados > 0) camp.enviados--;
+            // v2.7: se a que falhou era imagem grátis (dentro das 24h), sai da conta das grátis
+            if (camp.gratis > 0 && chatIdMsg && db.waChats[chatIdMsg] && (db.waChats[chatIdMsg].mensagens || []).some((x) => x.wamid === mid && x.content === "[disparo] só imagem")) camp.gratis--;
+            // captura o MOTIVO da falha de entrega (vem em st.errors) — antes a gente jogava fora
+            const err = (st.errors && st.errors[0]) || {};
+            const motivo = err.message || err.title
+              || (err.error_data && err.error_data.details)
+              || ("erro " + (err.code || "?"));
+            camp.ultimoErro = (err.code ? "(#" + err.code + ") " : "") + motivo;
+            camp.ultimoErroEm = Date.now();
+            console.error("Falha ENTREGA camp '" + camp.nome + "' p/ " + (st.recipient_id || "?") + " : " + camp.ultimoErro);
           }
         }
       }
-      salvar();
-    } catch (e) {
-      console.error("Erro no webhook oficial:", e.message);
     }
+    await Promise.all(tarefas);
+    salvar();
+  }
+
+  app.post("/api/oficial/webhook", async (req, res) => {
+    // responde 200 sempre e rápido (a Meta exige)
+    res.sendStatus(200);
+    const body = req.body || {};
+    let eventoId = null;
+    if (armazem && armazem.ativo) {
+      try { eventoId = await armazem.guardarEvento(body); } catch (e) { console.error("[webhook] não guardei o evento:", e.message); }
+    }
+    let erro = null;
+    try { await processarWebhook(body, req.query.fwd === "1", false); }
+    catch (e) { erro = e.message; console.error("Erro no webhook oficial:", e.message); }
+    if (eventoId) armazem.eventoProcessado(eventoId, erro).catch(() => {});
   });
+
+  // boot (modo Postgres): eventos que chegaram e não terminaram de ser processados
+  async function reprocessarPendentes() {
+    if (!armazem || !armazem.ativo) return;
+    const pend = await armazem.eventosPendentes();
+    for (const ev of pend) {
+      let erro = null;
+      try { await processarWebhook(ev.corpo, true, true); armazem.contarReprocessado(); } catch (e) { erro = e.message; }
+      await armazem.eventoProcessado(ev.id, erro).catch(() => {});
+    }
+    if (pend.length) console.log(`[webhook] ${pend.length} evento(s) que ficaram no meio foram reprocessados`);
+  }
 
   /* expõe a config do webhook pro painel (URL + verify token) */
   // ---- Instagram (DM) : configuração ----
@@ -7037,5 +7107,5 @@ export function instalarCanalOficial({ versaoConversa, app, getDb, saveDB, saveS
     } catch (_) { _sincronizandoAtende = false; }
   }, 3 * 60 * 1000);
 
-  return { garantirEstrutura };
+  return { garantirEstrutura, reprocessarPendentes };
 }

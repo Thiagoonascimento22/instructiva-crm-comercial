@@ -10,6 +10,7 @@ import { instalarVendas } from "./vendas.js";
 import { instalarRecados } from "./recados.js";
 import { instalarAnaliseAtendimento } from "./atendimento.js";
 import { instalarAgenda } from "./agenda.js";
+import { criarArmazem } from "./armazem.js";
 
 // horário comercial / dias da semana são calculados no fuso de Brasília
 process.env.TZ = process.env.TZ || "America/Sao_Paulo";
@@ -52,7 +53,11 @@ app.use((req, res, next) => {
 // Versão do sistema — pra CONFIRMAR qual código está no ar (abra /api/versao no navegador).
 // Se aqui aparecer a versão nova mas o bug continuar, o problema é outro; se aparecer
 // uma versão antiga (ou 404), o deploy não subiu de verdade.
-const VERSAO_SISTEMA = "v2.11-tv-projecoes";
+const VERSAO_SISTEMA = "v3.0-base-postgres";
+
+// v3.0: armazém em Postgres (liga por unidade com ARMAZENAMENTO=postgres + DATABASE_URL).
+// Sem a variável, tudo continua nos arquivos, exatamente como antes.
+const armazem = criarArmazem();
 
 /* ============================================================
    IDENTIFICAÇÃO DA UNIDADE (mesmo código, deploys separados)
@@ -120,6 +125,7 @@ function saudeServidor() {
       lentas: METRICAS.lentas.slice(-12),
       tamanhos: _tamanhos,
     };
+    r.armazenamento = armazem.metricas;
   } catch (_) {}
   return r;
 }
@@ -293,11 +299,11 @@ function dbVazio() {
 
 let db = dbVazio();
 
-function loadDB() {
+function loadDB(preCarregado) {
   try {
-    if (fs.existsSync(DB_PATH)) {
-      const raw = fs.readFileSync(DB_PATH, "utf8");
-      db = JSON.parse(raw);
+    if (preCarregado || fs.existsSync(DB_PATH)) {
+      if (preCarregado) db = preCarregado;   // v3.0: veio do Postgres
+      else db = JSON.parse(fs.readFileSync(DB_PATH, "utf8"));
       // migrações leves / campos que podem faltar
       if (!Array.isArray(db.users)) db.users = dbVazio().users;
       if (!Array.isArray(db.cards)) db.cards = [];
@@ -312,7 +318,7 @@ function loadDB() {
       // conversas ficam num arquivo próprio (waChats.json). Se ele já existe,
       // é a fonte da verdade. Se não (primeira vez), usa o que veio do crm.json
       // e o boot cria o waChats.json a partir daí (migração automática, sem perder nada).
-      try {
+      if (!preCarregado) try {
         if (fs.existsSync(CHATS_PATH)) {
           const chats = JSON.parse(fs.readFileSync(CHATS_PATH, "utf8"));
           if (chats && typeof chats === "object") db.waChats = chats;
@@ -396,6 +402,7 @@ function loadDB() {
       console.log("Banco novo criado. Admin: gerente / admin123");
     }
   } catch (e) {
+    if (preCarregado) throw e;   // v3.0: erro com dado do Postgres não cai na recuperação por arquivo
     console.error("Erro ao ler banco:", e.message);
     // PROTEÇÃO CRÍTICA: se o arquivo existe mas deu erro de leitura (ex: JSON
     // corrompido), NÃO sobrescreve com vazio — isso apagaria tudo. Em vez disso:
@@ -411,7 +418,7 @@ function loadDB() {
       // tenta restaurar do backup mais recente
       const dir = path.dirname(DB_PATH);
       const backups = fs.readdirSync(dir)
-        .filter((f) => f.startsWith("crm.backup."))
+        .filter((f) => f.startsWith("crm.backup.") && f.endsWith(".json"))
         .sort()
         .reverse();
       for (const bkp of backups) {
@@ -632,6 +639,7 @@ function gravarChatsEmBreve() {
 
 // gravação imediata do banco principal + conversas (boot, restauração, saída)
 function saveDB() {
+  if (armazem.ativo) { armazem.agendar(0); return; }   // v3.0: Postgres grava só o que mudou
   try {
     // a proteção de deploy só faz sentido nos primeiros minutos de vida do processo
     const paraGravar = _savesFeitos < 3 ? _mesclarComDisco() : db;
@@ -648,6 +656,7 @@ function saveDB() {
 // As conversas são agendadas à parte (gravarChatsEmBreve), com folga.
 const SAVE_DEBOUNCE = 1500;
 function saveSoon() {
+  if (armazem.ativo) { armazem.agendar(); return; }    // v3.0: Postgres grava só o que mudou
   gravarChatsEmBreve();   // qualquer mudança também agenda as conversas (no máx. 1x/4s, só o que mudou)
   _agendarBanco();
 }
@@ -683,6 +692,13 @@ function _agendarBanco() {
 
 // nada se perde ao reiniciar/derrubar o container
 function _salvarAoSair(sinal) {
+  if (armazem.ativo) {
+    // v3.0: no modo Postgres, grava o que falta (conferência completa) antes de sair
+    if (!sinal) return;
+    Promise.race([armazem.gravarAgora(true).catch(() => {}), new Promise((r) => setTimeout(r, 20000))])
+      .finally(() => process.exit(0));
+    return;
+  }
   try {
     if (_timerSave) { clearTimeout(_timerSave); _timerSave = null; }
     if (_chatsTimer) { clearTimeout(_chatsTimer); _chatsTimer = null; }
@@ -695,18 +711,28 @@ process.on("SIGTERM", () => _salvarAoSair("SIGTERM"));
 process.on("SIGINT", () => _salvarAoSair("SIGINT"));
 process.on("exit", () => _salvarAoSair(null));
 // rede de segurança: se algo ficou sujo sem gravação agendada, agenda
-setInterval(() => { if (_sujo && !_timerSave && !_gravando) _agendarBanco(); }, 5000);
+setInterval(() => { if (!armazem.ativo && _sujo && !_timerSave && !_gravando) _agendarBanco(); }, 5000);
 
 // BACKUP DIÁRIO do banco: copia o crm.json pra pasta backups/ com a data, e mantém
 // os últimos 14 dias (apaga os mais antigos). Roda ao subir e a cada 24h.
 const BACKUP_DIR = path.join(path.dirname(DB_PATH), "backups");
 function fazerBackup() {
   try {
-    if (!fs.existsSync(DB_PATH)) return;
+    if (!armazem.ativo && !fs.existsSync(DB_PATH)) return;
     if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
     const d = new Date();
     const dia = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
     const destino = path.join(BACKUP_DIR, `crm-${dia}.json`);
+    if (armazem.ativo) {
+      // v3.0 (Postgres): backup completo do dia montado em partes, sem travar o servidor
+      if (!db || !db.users) return;
+      armazem.backupEmArquivo(db, destino).then(() => {
+        const arquivos = fs.readdirSync(BACKUP_DIR).filter((f) => /^crm-\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort();
+        while (arquivos.length > 14) { const velho = arquivos.shift(); try { fs.unlinkSync(path.join(BACKUP_DIR, velho)); } catch (_) {} }
+        console.log(`Backup do banco salvo: ${destino}`);
+      }).catch((e) => console.error("Erro no backup do banco:", e.message));
+      return;
+    }
 
     // backup COMPLETO do dia (banco + conversas juntas), já que agora o crm.json
     // no disco não guarda as conversas (elas ficam no waChats.json).
@@ -2609,6 +2635,7 @@ app.put("/api/aviso", auth, gerenteOnly, (req, res) => {
 });
 
 const canalOficial = instalarCanalOficial({
+  armazem,
   versaoConversa,
   app,
   getDb: () => db,
@@ -2688,16 +2715,104 @@ function resetAdminSeNecessario() {
    START
    ============================================================ */
 const PORT = process.env.PORT || 3000;
-aguardarVolume().then(() => {
-  garantirPastaMidia();
+/* v3.0: decide de onde o banco vem (arquivos ou Postgres) e carrega.
+   A marca /data/ARMAZENAMENTO.json diz quem é a fonte da verdade, mesmo sem o Postgres no ar. */
+const MARCA_ARMAZEM = path.join(path.dirname(DB_PATH), "ARMAZENAMENTO.json");
+function lerMarcaArmazem() { try { return JSON.parse(fs.readFileSync(MARCA_ARMAZEM, "utf8")); } catch (_) { return null; } }
+function gravarMarcaArmazem(fonte, extra) {
+  try { fs.writeFileSync(MARCA_ARMAZEM, JSON.stringify({ fonte, em: new Date().toISOString(), ...(extra || {}) })); } catch (e) { console.error("[armazém] não gravei a marca:", e.message); }
+}
+function fotoMaisRecente() {
+  const dir = path.dirname(DB_PATH);
+  const fotos = [];
+  try { for (const f of fs.readdirSync(dir)) if (f.startsWith("crm.backup.") && f.endsWith(".json")) fotos.push(path.join(dir, f)); } catch (_) {}
+  try { for (const f of fs.readdirSync(BACKUP_DIR)) if (/^crm-\d{4}-\d{2}-\d{2}\.json$/.test(f)) fotos.push(path.join(BACKUP_DIR, f)); } catch (_) {}
+  fotos.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+  return fotos[0] || null;
+}
+async function prepararArmazenamento() {
+  const marca = lerMarcaArmazem();
+  if (armazem.ligado) {
+    // ---- modo Postgres ----
+    for (;;) {
+      try { await armazem.conectar(40); break; } catch (e) {
+        console.error("[armazém] Postgres fora do ar:", e.message);
+        if (!marca || marca.fonte !== "postgres") {
+          console.error("[armazém] o Postgres ainda não era a fonte: sigo nos ARQUIVOS por enquanto");
+          loadDB();
+          return;
+        }
+        // já era a fonte: não sobe com dado velho, continua esperando
+      }
+    }
+    const fonte = await armazem.meta("fonte");
+    if (fonte === "postgres") {
+      const t0 = Date.now();
+      const carregado = await armazem.carregar();
+      armazem.ligar(() => db);
+      loadDB(carregado);
+      if (!marca || marca.fonte !== "postgres") gravarMarcaArmazem("postgres");
+      console.log(`[armazém] banco carregado do Postgres em ${Date.now() - t0} ms (${Object.keys(db.waChats || {}).length} conversas, ${((db.oficial || {}).crmLeads || []).length} leads)`);
+      return;
+    }
+    // primeira vez: lê dos arquivos e copia tudo pro Postgres (os arquivos ficam intactos)
+    loadDB();
+    try {
+      const t0 = Date.now();
+      await armazem.importar(db);
+      gravarMarcaArmazem("postgres", { migradoEm: new Date().toISOString() });
+      armazem.ligar(() => db);
+      console.log(`[armazém] MIGRADO para o Postgres em ${Date.now() - t0} ms (${Object.keys(db.waChats || {}).length} conversas, ${((db.oficial || {}).crmLeads || []).length} leads). Os arquivos ficam como estavam, de cópia.`);
+    } catch (e) {
+      console.error("[armazém] a migração para o Postgres FALHOU; sigo nos ARQUIVOS:", e.message);
+    }
+    return;
+  }
+  // ---- modo arquivo ----
+  let fontePg = null;
+  if (process.env.DATABASE_URL && (!marca || marca.fonte === "postgres")) {
+    try { await armazem.conectar(marca && marca.fonte === "postgres" ? 20 : 2); fontePg = await armazem.meta("fonte"); } catch (e) { console.error("[armazém] não consegui olhar o Postgres:", e.message); }
+  }
+  if ((marca && marca.fonte === "postgres") || fontePg === "postgres") {
+    // estava no Postgres: traz tudo de volta pros arquivos antes de subir (nada se perde na volta)
+    let via = "";
+    if (fontePg === "postgres") {
+      try {
+        const r = await armazem.exportarParaArquivos(DB_PATH, CHATS_PATH);
+        await armazem.setMeta("fonte", "arquivo");
+        via = "postgres";
+        console.log(`[armazém] VOLTA para os arquivos: ${r.conversas} conversas e ${r.leads} leads exportados do Postgres`);
+      } catch (e) { console.error("[armazém] falhou exportar do Postgres:", e.message); }
+    }
+    if (!via) {
+      const foto = fotoMaisRecente();
+      if (foto) {
+        try {
+          const j = JSON.parse(fs.readFileSync(foto, "utf8"));
+          const { waChats, ...resto } = j;
+          fs.writeFileSync(DB_PATH + ".tmp", JSON.stringify(resto)); fs.renameSync(DB_PATH + ".tmp", DB_PATH);
+          fs.writeFileSync(CHATS_PATH + ".tmp", JSON.stringify(waChats || {})); fs.renameSync(CHATS_PATH + ".tmp", CHATS_PATH);
+          via = "foto " + path.basename(foto);
+          console.warn("[armazém] VOLTA para os arquivos usando a cópia mais recente:", foto);
+        } catch (e) { console.error("[armazém] falhou usar a cópia", foto, e.message); }
+      }
+    }
+    gravarMarcaArmazem("arquivo", { voltouVia: via || "nada (usei os arquivos como estavam)" });
+  }
   loadDB();
+}
+
+aguardarVolume().then(async () => {
+  garantirPastaMidia();
+  await prepararArmazenamento();
   // MIGRAÇÃO: primeira vez rodando com conversas em arquivo separado.
   // Se o waChats.json ainda não existe, cria ele agora (a partir do que veio do
   // crm.json), ANTES de qualquer gravação do banco principal — assim nada se perde.
-  try { if (!fs.existsSync(CHATS_PATH)) { _gravarChatsSync(); console.log("[migração] conversas movidas pro arquivo próprio (waChats.json)"); } } catch (_) {}
+  if (!armazem.ativo) try { if (!fs.existsSync(CHATS_PATH)) { _gravarChatsSync(); console.log("[migração] conversas movidas pro arquivo próprio (waChats.json)"); } } catch (_) {}
   canalOficial.garantirEstrutura(); // cria db.oficial depois de carregar o banco
   resetAdminSeNecessario();
-  app.listen(PORT, () => console.log("✓ CRM Comercial rodando na porta", PORT));
+  app.listen(PORT, () => console.log("✓ CRM Comercial rodando na porta", PORT, "· armazenamento:", armazem.ativo ? "POSTGRES" : "arquivos"));
+  if (armazem.ativo) canalOficial.reprocessarPendentes().catch((e) => console.error("[webhook] reprocessar:", e.message));
 
   // BACKUP AUTOMÁTICO: a cada 10 min salva uma cópia do banco e mantém as
   // últimas 12 (≈2h de histórico). Se o banco corromper, o loadDB restaura daqui.
@@ -2706,14 +2821,23 @@ aguardarVolume().then(() => {
       if (!db || !db.users) return; // não faz backup de banco vazio/sem carregar
       const dir = path.dirname(DB_PATH);
       const nome = "crm.backup." + new Date().toISOString().replace(/[:.]/g, "-") + ".json";
+      const limpar = () => {
+        // limpa backups antigos (mantém os 12 mais recentes)
+        const backups = fs.readdirSync(dir).filter((f) => f.startsWith("crm.backup.") && f.endsWith(".json")).sort();
+        while (backups.length > 12) {
+          const velho = backups.shift();
+          try { fs.unlinkSync(path.join(dir, velho)); } catch (_) {}
+        }
+      };
+      if (armazem.ativo) {
+        // v3.0 (Postgres): a foto de 10 em 10 min continua (é a rede de segurança da volta),
+        // mas montada em partes, sem travar o servidor
+        armazem.backupEmArquivo(db, path.join(dir, nome)).then(limpar).catch((e) => console.error("Erro no backup automático:", e.message));
+        return;
+      }
       // v2.0: grava compacto (sem espaços) — mesmos dados, arquivo ~40% menor e menos CPU a cada 10 min
       fs.writeFileSync(path.join(dir, nome), JSON.stringify(db));
-      // limpa backups antigos (mantém os 12 mais recentes)
-      const backups = fs.readdirSync(dir).filter((f) => f.startsWith("crm.backup.")).sort();
-      while (backups.length > 12) {
-        const velho = backups.shift();
-        try { fs.unlinkSync(path.join(dir, velho)); } catch (_) {}
-      }
+      limpar();
     } catch (e) {
       console.error("Erro no backup automático:", e.message);
     }
