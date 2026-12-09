@@ -1,9 +1,9 @@
 /* ============================================================
-   TELAS DA IA (v3.3) — Métricas da IA (com a análise completa feita
-   pela IA) e Cérebro da IA (qual inteligência conversa e qual analisa).
+   TELAS DA IA (v3.3) — Métricas da IA, com a análise completa feita pela IA.
+   (O Cérebro da IA mora no Treinar a IA: clara/src/components/Cerebro.tsx)
    Arquivo separado: o navegador só baixa quando alguém abre essas telas.
    ============================================================ */
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { api } from "./api.js";
 import "./ia-telas.css";
 
@@ -416,145 +416,6 @@ function Relatorio({ r, showToast }) {
         {(x.oportunidades || []).length > 0 && <div className="ia-rel-bloco"><h5>Oportunidades</h5><ul>{x.oportunidades.map((t, i) => <li key={i}><Ico.brilho />{t}</li>)}</ul></div>}
       </div>
       {x.previsao && <div className="ia-rel-prev"><b>Previsão</b> {x.previsao}</div>}
-    </div>
-  );
-}
-
-/* ---------------- Cérebro da IA ---------------- */
-export function CerebroIA({ showToast }) {
-  const [c, setC] = useState(null);
-  const [filtro, setFiltro] = useState("todos");
-  const [todos, setTodos] = useState(true);
-  const [testes, setTestes] = useState({});
-  const [chaves, setChaves] = useState({});
-  const [busca, setBusca] = useState("");
-  const [achados, setAchados] = useState(null);
-  const [buscando, setBuscando] = useState(false);
-  const carregar = () => api.engCerebro().then(setC).catch((e) => showToast("✗ " + e.message));
-  useEffect(() => { carregar(); }, []);
-  async function salvar(dados, msg) {
-    try { setC(await api.engSalvarCerebro(dados)); if (msg) showToast(msg); }
-    catch (e) { showToast("✗ " + e.message); }
-  }
-  async function testar(m) {
-    setTestes((t) => ({ ...t, [m.id]: { carregando: true } }));
-    try { const r = await api.engTestarModelo(m.id); setTestes((t) => ({ ...t, [m.id]: r })); }
-    catch (e) { setTestes((t) => ({ ...t, [m.id]: { ok: false, erro: e.message } })); }
-  }
-  async function buscar(e) {
-    e && e.preventDefault();
-    setBuscando(true);
-    try { setAchados(await api.engCatalogo(busca)); } catch (er) { showToast("✗ " + er.message); }
-    finally { setBuscando(false); }
-  }
-  const modelos = useMemo(() => (c ? c.modelos.filter((m) => filtro === "todos" || m.provedor === filtro) : []), [c, filtro]);
-  if (!c) return <div className="panel" style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div>;
-  const conv = c.modelos.find((m) => m.id === c.conversa) || { nome: c.conversa };
-  const anal = c.modelos.find((m) => m.id === c.analises) || { nome: c.analises };
-  const provNome = (id) => (c.provedores.find((p) => p.id === id) || {}).nome || id;
-  const variosAgentes = c.agentes.length > 1;
-  return (
-    <div className="ia-tela">
-      <div className="ia-slots">
-        <div className="ia-slot">
-          <span className="ia-slot-eyebrow">Quem conversa com os clientes</span>
-          <b>{conv.nome}</b>
-          <em>{provNome(conv.provedor)} · ≈ {reais(conv.milConversasBRL)} por mil conversas</em>
-          {!conv.temChave && conv.provedor && <span className="ia-falta">Falta a chave — a IA não vai conseguir responder</span>}
-          {variosAgentes && <label className="ia-slot-op"><input type="checkbox" checked={todos} onChange={(e) => setTodos(e.target.checked)} /> Trocar em todas as {c.agentes.length} IAs (desmarcado: só a principal)</label>}
-        </div>
-        <div className="ia-slot">
-          <span className="ia-slot-eyebrow">Quem faz as análises</span>
-          <b>{anal.nome}</b>
-          <em>{provNome(anal.provedor)} · ≈ {reaisFino(anal.relatorioBRL)} por análise completa</em>
-          <span className="ia-slot-obs">Lê as conversas e move os cards no funil da IA, faz a Análise IA dos vendedores e a análise completa das métricas.</span>
-          {!anal.temChave && anal.provedor && <span className="ia-falta">Falta a chave</span>}
-        </div>
-        <div className="ia-slot gasto">
-          <span className="ia-slot-eyebrow">Gasto com IA neste mês</span>
-          <b>{reais(c.gastoMes.reais)}</b>
-          <div className="ia-gasto-l">{c.gastoMes.porModelo.slice(0, 4).map((x) => <span key={x.id}>{x.nome} <i>{reais(x.reais)}</i></span>)}{!c.gastoMes.porModelo.length && <span>Nada ainda.</span>}</div>
-        </div>
-      </div>
-
-      <div className="panel">
-        <div className="panel-h">
-          <h3>Escolha o cérebro<span className="panel-sub">os preços são estimativas; o gasto de verdade aparece acima</span></h3>
-          <div className="eng-abas" style={{ marginLeft: "auto" }}>
-            {[["todos", "Todos"], ["openai", "OpenAI"], ["gemini", "Google"], ["claude", "Anthropic"], ["openrouter", "Outras"]].map(([k, lb]) => <button key={k} type="button" className={filtro === k ? "on" : ""} onClick={() => setFiltro(k)}>{lb}</button>)}
-          </div>
-        </div>
-        <div className="ia-modelos">
-          {modelos.map((m) => {
-            const t = testes[m.id];
-            const eConv = c.conversa === m.id, eAnal = c.analises === m.id;
-            return (
-              <div key={m.id} className={"ia-modelo" + (eConv || eAnal ? " usado" : "") + (m.temChave ? "" : " sem-chave")}>
-                <div className="ia-modelo-t">
-                  <b>{m.nome}</b>
-                  <span className={"ia-nivel n-" + m.nivel}>{NIVEL[m.nivel] || m.nivel}</span>
-                </div>
-                <div className="ia-modelo-p">{PROV_CURTO[m.provedor]} · {m.resumo}</div>
-                <div className="ia-modelo-precos">
-                  <span><b>{reais(m.milConversasBRL)}</b> por mil conversas</span>
-                  <span><b>{reaisFino(m.relatorioBRL)}</b> por análise</span>
-                </div>
-                {!m.temChave && <div className="ia-falta">Falta a chave de {provNome(m.provedor)} (veja abaixo)</div>}
-                {t && <div className={"ia-teste" + (t.carregando ? "" : t.ok ? " ok" : " erro")}>{t.carregando ? "Testando…" : t.ok ? `✓ Respondeu em ${(t.ms / 1000).toFixed(1).replace(".", ",")} s: “${t.resposta}”` : "✗ " + (t.erro || "não respondeu")}</div>}
-                <div className="ia-modelo-acoes">
-                  <button type="button" className={"btn btn-sm" + (eConv ? " btn-on" : "")} disabled={!m.temChave || eConv} onClick={() => salvar({ conversa: m.id, aplicarTodos: todos }, "✓ " + m.nome + " agora conversa com os clientes")}>{eConv ? "Conversando" : "Conversar"}</button>
-                  <button type="button" className={"btn btn-sm" + (eAnal ? " btn-on" : "")} disabled={!m.temChave || eAnal} onClick={() => salvar({ analises: m.id }, "✓ " + m.nome + " agora faz as análises")}>{eAnal ? "Analisando" : "Analisar"}</button>
-                  <button type="button" className="btn btn-sm" disabled={!m.temChave || (t && t.carregando)} onClick={() => testar(m)}>Testar</button>
-                  {m.nivel === "extra" && !eConv && !eAnal && <button type="button" className="ia-link" onClick={() => salvar({ removerExtra: m.id }, "Tirado da lista")}>tirar</button>}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="eng-grid2">
-        <div className="panel">
-          <div className="panel-h"><h3>Chaves das IAs<span className="panel-sub">cada empresa cobra direto na sua conta</span></h3></div>
-          <div className="ia-chaves">
-            {c.provedores.map((p) => (
-              <div key={p.id} className="ia-chave">
-                <div className="ia-chave-t">
-                  <Ico.chave />
-                  <div><b>{p.nome}</b><span>{p.servidor ? "Conectada pelo servidor" : p.colada ? "Colada aqui " + p.colada : "Sem chave"} · pegue em {p.site}</span></div>
-                  <i className={p.pronta ? "ok" : ""}>{p.pronta ? "pronta" : "falta"}</i>
-                </div>
-                <div className="ia-chave-f">
-                  <input className="input" type="password" autoComplete="off" placeholder={p.servidor ? "Já tem no servidor (pode deixar)" : "Cole a chave aqui"} value={chaves[p.id] || ""} onChange={(e) => setChaves((k) => ({ ...k, [p.id]: e.target.value }))} />
-                  <button type="button" className="btn btn-sm" disabled={!(chaves[p.id] || "").trim()} onClick={async () => { await salvar({ chaves: { [p.id]: chaves[p.id] } }, "✓ Chave salva"); setChaves((k) => ({ ...k, [p.id]: "" })); }}>Salvar</button>
-                </div>
-              </div>
-            ))}
-          </div>
-          <div className="ia-obs">A chave fica guardada só no servidor desta unidade e nunca aparece inteira na tela. Com a chave do OpenRouter você usa DeepSeek, Grok, Qwen, Mistral, Llama e centenas de outras com uma conta só.</div>
-        </div>
-        <div className="panel">
-          <div className="panel-h"><h3>Buscar mais IAs<span className="panel-sub">catálogo ao vivo do OpenRouter</span></h3></div>
-          <form className="ia-busca" onSubmit={buscar}>
-            <Ico.busca />
-            <input className="input" placeholder="Ex.: deepseek, grok, llama, qwen, mistral…" value={busca} onChange={(e) => setBusca(e.target.value)} />
-            <button type="submit" className="btn btn-sm" disabled={buscando}>{buscando ? <span className="spin" /> : "Buscar"}</button>
-          </form>
-          <div className="ia-achados">
-            {achados === null ? <div className="ia-vazio">Procure pelo nome. Só aparecem IAs que sabem usar as ferramentas do CRM (passar pro vendedor, mover card…).</div>
-              : !achados.length ? <div className="ia-vazio">Nada encontrado.</div>
-              : achados.map((a) => {
-                const ja = c.modelos.some((m) => m.id === a.id);
-                return (
-                  <div key={a.id} className="ia-achado">
-                    <div><b>{a.nome}</b><span>{a.fornecedor} · US$ {a.entrada} / US$ {a.saida} por milhão de tokens</span></div>
-                    <button type="button" className="btn btn-sm" disabled={ja} onClick={() => salvar({ addExtra: a }, "✓ " + a.nome + " entrou na lista")}>{ja ? "Na lista" : "Adicionar"}</button>
-                  </div>
-                );
-              })}
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

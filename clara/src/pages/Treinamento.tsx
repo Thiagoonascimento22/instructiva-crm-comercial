@@ -5,8 +5,9 @@ import { useSearchParams } from 'react-router-dom';
 import {
   Bot, UserRound, MessageCircleHeart, GraduationCap, BookOpen, HelpCircle, Route, ShieldCheck, MessagesSquare, Users, Repeat, SlidersHorizontal,
   CheckCircle2, ArrowLeft, ArrowRight, Eye, Loader2, Check, Lock, MessageSquare, Lightbulb, Wand2, Sparkles, Search, School,
-  Plus, Smartphone, Megaphone, Star, Trash2,
+  Plus, Smartphone, Megaphone, Star, Trash2, Brain,
 } from 'lucide-react';
+import Cerebro from '../components/Cerebro';
 import PreencherComIA, { CAMPOS_ESCOLA } from '../components/PreencherComIA';
 import { api } from '../api';
 import { Modal, useToast, LinkCrm } from '../util';
@@ -16,7 +17,7 @@ import { AbaConteudo, Produtos, Lacunas, Testar, ModalSite, ModalTexto, MenuAdic
 import type { Ctx } from '../App';
 
 type Icone = ComponentType<{ size?: number; className?: string }>;
-type IdEtapa = 'identidade' | 'tom' | 'escola' | 'cursos' | 'materiais' | 'lacunas' | 'vender' | 'regras' | 'exemplos' | 'sdr' | 'automacao' | 'avancado';
+type IdEtapa = 'identidade' | 'tom' | 'escola' | 'cursos' | 'materiais' | 'lacunas' | 'vender' | 'regras' | 'exemplos' | 'sdr' | 'automacao' | 'cerebro' | 'avancado';
 type Etapa = { id: IdEtapa; nome: string; icone: Icone; resumo: string; titulo: string; explicacao: string };
 
 const GRUPOS: { titulo: string; etapas: Etapa[] }[] = [
@@ -51,8 +52,10 @@ const GRUPOS: { titulo: string; etapas: Etapa[] }[] = [
       explicacao: 'Retomar sozinha quem parou de responder e responder áudio com áudio.' },
   ] },
   { titulo: 'Ajustes', etapas: [
-    { id: 'avancado', nome: 'Avançado', icone: SlidersHorizontal, resumo: 'Modelo, ritmo e horário', titulo: 'Ajustes avançados',
-      explicacao: 'Modelo de IA, tempo para juntar mensagens, horário de silêncio e instruções extras.' },
+    { id: 'cerebro', nome: 'Cérebro da IA', icone: Brain, resumo: 'GPT, Gemini, Claude e outras', titulo: 'Cérebro da IA',
+      explicacao: 'Qual inteligência esta IA usa para conversar (GPT, Gemini, Claude, DeepSeek, Grok…), qual faz as análises, as chaves e quanto já foi gasto no mês. Pode trocar quando quiser.' },
+    { id: 'avancado', nome: 'Avançado', icone: SlidersHorizontal, resumo: 'Ligar, ritmo e horário', titulo: 'Ajustes avançados',
+      explicacao: 'Ligar e desligar a IA, tempo para juntar mensagens, horário de silêncio e instruções extras.' },
   ] },
 ];
 const ETAPAS = GRUPOS.flatMap(g => g.etapas.map(e => ({ ...e, grupo: g.titulo })));
@@ -226,7 +229,7 @@ export default function Treinamento({ ctx }: { ctx: Ctx }) {
 
   const salvo = agentes.find(a => a.id === sel.id) ?? sel;
   const modeloAtual = modelos.find(m => m.id === sel.modelo);
-  const nomeModelo = modeloAtual ? partesModelo(modeloAtual.nome)[0] : sel.modelo;
+  const nomeModelo = modeloAtual ? (modeloAtual.nomeCurto || partesModelo(modeloAtual.nome)[0]) : sel.modelo;
   const nomeIa = String(v('config.persona.nome') || '').trim() || 'Clara';
   const info = ETAPAS.find(e => e.id === etapa)!;
   const indice = ETAPAS.findIndex(e => e.id === etapa);
@@ -400,23 +403,14 @@ export default function Treinamento({ ctx }: { ctx: Ctx }) {
 
             {etapa === 'automacao' && <FollowupEAudio sel={sel} mudar={mudar} admin={admin} />}
 
+            {etapa === 'cerebro' && <Cerebro modelo={sel.modelo} mudarModelo={id => mudar('modelo', id)} admin={admin} nomeIa={nomeIa} totalIAs={agentes.length} />}
+
             {etapa === 'avancado' && <>
               <Grupo titulo="Status da IA" texto="Desligada, a IA para de responder os clientes. Vale depois de salvar.">
                 <Chave ligado={!!sel.ativo} mudar={x => mudar('ativo', x)} desabilitado={!admin} rotulo="IA ativa" descricao={sel.ativo ? 'A IA responde as conversas.' : 'A IA não responde ninguém.'} />
               </Grupo>
-              <Grupo titulo="Modelo de IA" texto="É o modelo que conversa com os leads. A leitura das conversas (que move o funil) já roda sempre no Haiku 5.5, o mais barato.">
-                {modelos.length === 0 ? <Esqueleto className="h-32" />
-                  : <div role="radiogroup" aria-label="Modelo de IA" className="divide-y divide-linha overflow-hidden rounded-xl border border-linha bg-painel">
-                    {modelos.map(m => {
-                      const [nome, desc] = partesModelo(m.nome);
-                      const escolhido = sel.modelo === m.id;
-                      return <label key={m.id} className={`flex items-center gap-3 px-4 py-3 transition-colors ${admin ? 'cursor-pointer hover:bg-realce/50' : ''} ${escolhido ? 'bg-acento/5' : ''}`}>
-                        <input type="radio" name="modelo-ia" className="h-4 w-4 shrink-0" disabled={!admin} checked={escolhido} onChange={() => mudar('modelo', m.id)} />
-                        <span className="min-w-0 flex-1"><span className="block text-[13px] font-medium">{nome}</span>{desc && <span className="block text-xs text-apagado">{desc}</span>}</span>
-                      </label>;
-                    })}
-                  </div>}
-                {modelos.length > 0 && !modeloAtual && sel.modelo && <p className="mt-2 text-xs text-alerta">O modelo atual ({sel.modelo}) saiu da lista. Escolha um acima e salve.</p>}
+              <Grupo titulo="Cérebro da IA" texto="Qual inteligência ela usa agora fica no passo Cérebro da IA, com preço, teste e chaves.">
+                <div className="flex flex-wrap items-center gap-3"><span className="text-[13px]">Agora: <b className="font-semibold">{nomeModelo}</b></span><button className="btn-s" onClick={() => irPara('cerebro')}><Brain size={14} />Trocar o cérebro</button></div>
               </Grupo>
               <Grupo titulo="Ritmo das respostas" texto="Quanto a IA espera para juntar mensagens seguidas e quantas mensagens anteriores ela relê.">
                 <div className="grid gap-4 @md:grid-cols-2">

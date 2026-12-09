@@ -1098,40 +1098,40 @@ Regras:
       gastoMes: { reais: +porModelo.reduce((a, x) => a + x.reais, 0).toFixed(2), porModelo },
     };
   }
-  app.get("/api/eng/cerebro", auth, gerenteOnly, (req, res) => res.json(cerebroPublico()));
-  app.put("/api/eng/cerebro", auth, gerenteOnly, (req, res) => {
+  app.get(["/api/eng/cerebro", "/api/ia/cerebro"], auth, gerenteOnly, (req, res) => res.json(cerebroPublico()));
+  app.put(["/api/eng/cerebro", "/api/ia/cerebro"], auth, gerenteOnly, (req, res) => {
     const b = req.body || {}, c = cfg();
     if (b.addExtra && typeof b.addExtra === "object") {
       const x = b.addExtra;
-      if (!/^or:[\w.-]+\/[\w.:-]+$/.test(String(x.id || ""))) return res.status(400).json({ error: "Modelo inválido" });
+      if (!/^or:[\w.-]+\/[\w.:-]+$/.test(String(x.id || ""))) return res.status(400).json({ error: "Modelo inválido", erro: "Modelo inválido" });
       c.modelosExtras = [...c.modelosExtras.filter((m) => m.id !== x.id), { id: x.id, nome: String(x.nome || "").slice(0, 60), entrada: +x.entrada || 0, saida: +x.saida || 0, cacheLeitura: +x.cacheLeitura || 0 }].slice(-20);
       registrarExtras(c.modelosExtras);
     }
     if (b.removerExtra) {
       const usados = new Set([c.modeloLeitura, ...c.agentes.map((a) => a.modelo)]);
-      if (usados.has(b.removerExtra)) return res.status(400).json({ error: "Esse modelo está em uso. Troque o cérebro antes de tirar da lista." });
+      if (usados.has(b.removerExtra)) return res.status(400).json({ error: "Esse modelo está em uso. Troque o cérebro antes de tirar da lista.", erro: "Esse modelo está em uso. Troque o cérebro antes de tirar da lista." });
       c.modelosExtras = c.modelosExtras.filter((m) => m.id !== b.removerExtra); registrarExtras(c.modelosExtras);
     }
     if (b.conversa !== undefined) {
-      if (!infoModelo(b.conversa)) return res.status(400).json({ error: "Modelo desconhecido" });
+      if (!infoModelo(b.conversa)) return res.status(400).json({ error: "Modelo desconhecido", erro: "Modelo desconhecido" });
       const alvo = b.aplicarTodos ? c.agentes : [agentePadrao()].filter(Boolean);
       for (const a of alvo) { a.modelo = b.conversa; a.atualizado_em = new Date().toISOString(); }
       c.modeloConversa = b.conversa;
     }
-    if (b.analises !== undefined) { if (!infoModelo(b.analises)) return res.status(400).json({ error: "Modelo desconhecido" }); c.modeloLeitura = b.analises; }
+    if (b.analises !== undefined) { if (!infoModelo(b.analises)) return res.status(400).json({ error: "Modelo desconhecido", erro: "Modelo desconhecido" }); c.modeloLeitura = b.analises; }
     if (b.chaves && typeof b.chaves === "object") for (const kk of Object.keys(PROVEDORES)) if (typeof b.chaves[kk] === "string" && !b.chaves[kk].startsWith("••••")) c.chaves[kk] = b.chaves[kk].trim().slice(0, 300);
     salvar();
     res.json(cerebroPublico());
   });
-  app.post("/api/eng/cerebro/testar", auth, gerenteOnly, async (req, res) => {
+  app.post(["/api/eng/cerebro/testar", "/api/ia/cerebro/testar"], auth, gerenteOnly, async (req, res) => {
     const modelo = String((req.body && req.body.modelo) || "");
-    if (!infoModelo(modelo)) return res.status(400).json({ error: "Modelo desconhecido" });
+    if (!infoModelo(modelo)) return res.status(400).json({ error: "Modelo desconhecido", erro: "Modelo desconhecido" });
     try { const r = await testarModelo({ modelo, chaves: chaves() }); registrarUso(r.custoUSD, "leitura", modelo); res.json(r); }
     catch (e) { res.json({ ok: false, erro: e.message }); }
   });
-  app.get("/api/eng/cerebro/catalogo", auth, gerenteOnly, async (req, res) => {
+  app.get(["/api/eng/cerebro/catalogo", "/api/ia/cerebro/catalogo"], auth, gerenteOnly, async (req, res) => {
     try { res.json(await catalogoOpenRouter(String(req.query.q || ""))); }
-    catch (e) { res.status(502).json({ error: e.message }); }
+    catch (e) { res.status(502).json({ error: e.message, erro: e.message }); }
   });
 
   // análises que antes usavam a OpenAI direto agora passam pela IA escolhida (modelo de leitura)

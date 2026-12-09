@@ -4,7 +4,6 @@ import { api, getToken, setToken, setPipelineAtual } from "./api.js";
 import { LOGO_FULL, LOGO_LIGHT } from "./logos.js";
 // v3.3: telas da IA num pedaço separado (só baixa quando alguém abre)
 const MetricasIA = lazy(() => import("./ia-telas.jsx").then((m) => ({ default: m.MetricasIA })));
-const CerebroIA = lazy(() => import("./ia-telas.jsx").then((m) => ({ default: m.CerebroIA })));
 const Carregando = () => <div className="panel" style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div>;
 
 function Portal({ children }) {
@@ -264,7 +263,7 @@ function useAtualizacaoSilenciosa() {
 const VERSAO_NOVIDADES = "v3.3";
 function Novidades({ user, perfil, pode, ehMac, onClose, soNovos = false }) {
   const itens = [
-    { ic: I.cerebro, t: "Cérebro da IA", d: "Em Inteligência › Cérebro da IA você escolhe qual IA conversa com os clientes e qual faz as análises: GPT, Gemini, Claude e, com uma chave só, DeepSeek, Grok, Qwen, Mistral, Llama e outras. Mostra quanto custa cada uma e quanto já gastou no mês.", para: "gerente", novo: true },
+    { ic: I.cerebro, t: "Cérebro da IA", d: "Em Treinar a IA › Cérebro da IA você escolhe, IA por IA, qual inteligência conversa com os clientes e qual faz as análises: GPT, Gemini, Claude e, com uma chave só, DeepSeek, Grok, Qwen, Mistral, Llama e outras. Mostra quanto custa cada uma e quanto já gastou no mês.", para: "gerente", novo: true },
     { ic: I.brilho, t: "Análise completa feita pela IA", d: "Em Métricas da IA, clique em Gerar análise: a IA lê os números, as conversas perdidas e as objeções e devolve nota, gargalos, respostas prontas pras objeções e um plano de ação pra marcar o que já fez.", para: "gerente", novo: true },
     { ic: I.trend, t: "Métricas da IA novas", d: "Evolução por dia, os horários em que os leads mais respondem, onde estão os leads da IA, temperatura, objeções mais comuns e o resultado de cada disparo.", para: "gerente", novo: true },
     { ic: I.users, t: "Telas de cada vendedor", d: "Em Configurações › Equipe & Acessos você liga e desliga, vendedor por vendedor, o que cada um vê no menu. Vale na hora.", para: "gerente", novo: true },
@@ -366,9 +365,11 @@ export default function App() {
   const [pipelineAtual, setPipelineAtualSt] = useState(() => { try { return localStorage.getItem("instructiva_pipeline") || "principal"; } catch (_) { return "principal"; } });
   const [pipelines, setPipelines] = useState([]);
   const [passagemIA, setPassagemIA] = useState(false);
+  const [rotaTreinar, setRotaTreinar] = useState("/"); // v3.3.1: abre o Treinar a IA num passo (ex.: /?etapa=cerebro)
+  const abrirCerebro = () => { setRotaTreinar("/?etapa=cerebro"); setView("treinarIA"); };
   function abrirPipeline(id) { try { localStorage.setItem("instructiva_pipeline", id); } catch (_) {} setPipelineAtualSt(id); }
   useEffect(() => { if (user && !user.precisaOnboarding) api.ofPipelines().then((l) => setPipelines(Array.isArray(l) ? l : [])).catch(() => {}); }, [user]);
-  useEffect(() => { if (view === "engenharia") setView("treinarIA"); else if (view === "baseleads") setView("crm"); }, [view]);
+  useEffect(() => { if (view === "engenharia") setView("treinarIA"); else if (view === "baseleads") setView("crm"); else if (view === "cerebroIA") abrirCerebro(); }, [view]);
   // v3.1: link do aviso no WhatsApp (?chat=...) abre a conversa direto
   useEffect(() => {
     try {
@@ -516,7 +517,6 @@ export default function App() {
     treinarIA: { t: "Treinar a IA", s: "Treinamento, base de conhecimento e dúvidas sem resposta" },
     funilIA: { t: "Pipeline da IA", s: "Quem respondeu aos disparos, do primeiro oi até a matrícula" },
     metricasIA: { t: "Métricas da IA", s: "Funil, horários, objeções, vendedores e a análise completa feita pela IA" },
-    cerebroIA: { t: "Cérebro da IA", s: "Escolha qual inteligência conversa com os clientes e qual faz as análises" },
     agenda: { t: "Agenda", s: "Reuniões, ligações e visitas com os clientes — integrada ao Google Agenda" },
     vendas: { t: "Vendas", s: "Metas, ranking e todas as vendas do time" },
     desempenho: { t: "Desempenho", s: "Métricas e comissão de cada vendedor" },
@@ -543,7 +543,6 @@ export default function App() {
     { t: "Inteligência", itens: [
       isGer && mod("disparo") && { k: "treinarIA", ic: I.spark, label: "Treinar a IA" },
       isGer && mod("disparo") && { k: "metricasIA", ic: I.trend, label: "Métricas da IA" },
-      isGer && mod("disparo") && { k: "cerebroIA", ic: I.cerebro, label: "Cérebro da IA" },
     ] },
     { t: "Gestão", itens: [
       isGer && mod("numeros") && { k: "numeros", ic: I.celular, label: "Números" },
@@ -610,7 +609,7 @@ export default function App() {
               {g.itens.map((it) => it.sub
                 ? <NavPipelines key={it.k} ic={it.ic} label={it.label} pipelines={pipelines} setPipelines={setPipelines} atual={view === "crm" ? pipelineAtual : view === "funilIA" ? "ia" : null} isGer={isGer} showToast={showToast}
                     onAbrir={(p) => { if (p.tipo === "ia") setView("funilIA"); else { abrirPipeline(p.id); setView("crm"); } }} />
-                : <NavBtn key={it.k} ic={it.ic} label={it.label} badge={it.badge} active={view === it.k} onClick={() => setView(it.k)} />)}
+                : <NavBtn key={it.k} ic={it.ic} label={it.label} badge={it.badge} active={view === it.k} onClick={() => { if (it.k === "treinarIA") setRotaTreinar("/"); setView(it.k); }} />)}
             </div>
           ))}
         </nav>
@@ -656,10 +655,9 @@ export default function App() {
         <div className={"content" + (view === "whatsapp" ? " cheia" : view === "treinarIA" || view === "funilIA" ? " clara" : "")}>
           {view !== "whatsapp" && <LembreteFoto user={user} setUser={setUser} showToast={showToast} />}
           {view === "whatsapp" && tela("caixa") && mod("caixa") && <WhatsApp user={user} showToast={showToast} target={waTarget} onTargetUsed={() => setWaTarget(null)} recarregarSol={carregarMinhasSol} onAbrirLead={(isGer || vendPode("crm")) && mod("crm") ? (id) => { setCrmAbrir(id); setView("crm"); } : null} />}
-          {view === "treinarIA" && isGer && <ClaraFrame rota="/" onAbrir={abrirDoClara} />}
+          {view === "treinarIA" && isGer && <ClaraFrame key={rotaTreinar} rota={rotaTreinar} onAbrir={abrirDoClara} />}
           {view === "funilIA" && tela("funilIA") && <ClaraFrame rota="/funil" onAbrir={abrirDoClara} />}
-          {view === "metricasIA" && isGer && <Suspense fallback={<Carregando />}><MetricasIA showToast={showToast} onCerebro={() => setView("cerebroIA")} /></Suspense>}
-          {view === "cerebroIA" && isGer && <Suspense fallback={<Carregando />}><CerebroIA showToast={showToast} /></Suspense>}
+          {view === "metricasIA" && isGer && <Suspense fallback={<Carregando />}><MetricasIA showToast={showToast} onCerebro={abrirCerebro} /></Suspense>}
           {passagemIA && <ModalPassagemIA onClose={() => setPassagemIA(false)} showToast={showToast} />}
           {view === "disparo" && tela("disparo") && mod("disparo") && <OficialDisparo isGer={isGer} showToast={showToast} preset={disparoPreset} onPresetUsado={() => setDisparoPreset(null)} />}
           {view === "numeros" && isGer && mod("numeros") && <OficialNumeros showToast={showToast} />}
