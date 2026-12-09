@@ -1556,4 +1556,7 @@ export function instalarVendas({ app, getDb, saveDB, saveSoon, proximoId, auth, 
       nomeEscopo: soDe ? ((db.vendas.pessoas.find((p) => p.id === soDe) || {}).nome || "") : "",
     });
   });
+
+  // v3.1: a Engenharia de Vendas cruza as vendas com os leads que a IA passou
+  return { obterVendas: () => carregar() };
 }

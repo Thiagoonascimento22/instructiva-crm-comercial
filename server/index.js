@@ -53,7 +53,7 @@ app.use((req, res, next) => {
 // Versão do sistema — pra CONFIRMAR qual código está no ar (abra /api/versao no navegador).
 // Se aqui aparecer a versão nova mas o bug continuar, o problema é outro; se aparecer
 // uma versão antiga (ou 404), o deploy não subiu de verdade.
-const VERSAO_SISTEMA = "v3.0-base-postgres";
+const VERSAO_SISTEMA = "v3.1-engenharia-vendas";
 
 // v3.0: armazém em Postgres (liga por unidade com ARMAZENAMENTO=postgres + DATABASE_URL).
 // Sem a variável, tudo continua nos arquivos, exatamente como antes.
@@ -2604,13 +2604,13 @@ const permiteVendVendas = (chave) => (req, res, next) => {
   if (req.user.role === "vendedor" && ((db.oficial && db.oficial.acessoVend) || {})[chave] === true) return next();
   return res.status(403).json({ error: "Acesso restrito" });
 };
-instalarVendas({ app, getDb: () => db, saveDB, saveSoon, proximoId, auth, gerenteOnly, permiteVend: permiteVendVendas, dbPath: DB_PATH });
+const moduloVendas = instalarVendas({ app, getDb: () => db, saveDB, saveSoon, proximoId, auth, gerenteOnly, permiteVend: permiteVendVendas, dbPath: DB_PATH });
 
 /* Recados do time: mensagem do dono na primeira entrada do dia */
 instalarRecados({ app, getDb: () => db, saveDB: saveSoon, auth, donoOnly });
 
 /* Análise de atendimento por IA (só o dono enxerga) */
-instalarAnaliseAtendimento({ app, getDb: () => db, saveDB: saveSoon, auth, donoOnly });
+instalarAnaliseAtendimento({ app, getDb: () => db, saveDB: saveSoon, auth, donoOnly, textoIA: (...a) => canalOficial.textoIA(...a) });
 // v2.6: agenda com Google Agenda (compromissos, link do Meet, convite pro cliente)
 instalarAgenda({ app, getDb: () => db, salvar: saveSoon, auth, donoOnly });
 
@@ -2636,6 +2636,7 @@ app.put("/api/aviso", auth, gerenteOnly, (req, res) => {
 
 const canalOficial = instalarCanalOficial({
   armazem,
+  obterVendas: () => (moduloVendas && moduloVendas.obterVendas ? moduloVendas.obterVendas() : { lista: [], pessoas: [] }),
   versaoConversa,
   app,
   getDb: () => db,

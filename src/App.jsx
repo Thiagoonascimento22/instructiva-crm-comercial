@@ -347,6 +347,19 @@ export default function App() {
   });
   useEffect(() => { try { localStorage.setItem("instructiva_view", view); } catch (e) {} }, [view]);
   const [waTarget, setWaTarget] = useState(null);
+  // v3.1: link do aviso no WhatsApp (?chat=...) abre a conversa direto
+  useEffect(() => {
+    try {
+      const u = new URL(window.location.href);
+      const c = u.searchParams.get("chat");
+      if (c) {
+        setWaTarget({ chatId: c, numero: c.split("::").pop(), canal: "oficial" });
+        setView("whatsapp");
+        u.searchParams.delete("chat");
+        window.history.replaceState(null, "", u.pathname + (u.search ? u.search : "") + u.hash);
+      }
+    } catch (_) {}
+  }, []);
   const [disparoPreset, setDisparoPreset] = useState(null); // leads levados do Pipeline pro Disparo
   const [crmAbrir, setCrmAbrir] = useState(null); // v2.1: lead pra abrir direto no Pipeline (vindo da ficha ou da busca)
   // v2.6: volta da tela do Google (?agenda=conectado / negado / erro…)
@@ -474,6 +487,7 @@ export default function App() {
     templates: { t: "Templates", s: "Modelos de mensagem aprovados pela Meta" },
     numeros: { t: "Números", s: "Números oficiais conectados à sua conta Meta" },
     analiseia: { t: "Análise IA", s: "A IA lê as conversas e aponta o que está bom, o que melhorar e alertas" },
+    engenharia: { t: "Engenharia de Vendas", s: "A IA qualifica quem responde aos disparos e passa pro vendedor da vez" },
     crm: { t: "Pipeline", s: "Funil de leads — arraste entre as etapas, atribua e acompanhe" },
     baseleads: { t: "Leads da base", s: "Base de leads distribuída por vendedor — com rendimento e disparo reservado" },
     agenda: { t: "Agenda", s: "Reuniões, ligações e visitas com os clientes — integrada ao Google Agenda" },
@@ -497,6 +511,7 @@ export default function App() {
     ] },
     { t: "Atendimento", itens: [
       !isSuporte && mod("caixa") && { k: "whatsapp", ic: I.wa, label: "Caixa de entrada" },
+      isGer && mod("disparo") && { k: "engenharia", ic: I.spark, label: "Engenharia de Vendas" },
       (isGer || isVend) && mod("disparo") && { k: "disparo", ic: I.send, label: "Disparo" },
       (isGer || isVend) && mod("caixa") && { k: "analiseia", ic: I.brilho, label: "Análise IA" },
     ] },
@@ -518,6 +533,7 @@ export default function App() {
     <AppCtx.Provider value={{ podeAgenda }}>
     <div className={"shell" + (menuRecolhido ? " menu-recolhido" : "")}>
       {!novidades && <RecadoDoDia />}
+      {!isSuporte && <AvisosIA onAbrir={(chatId) => { setWaTarget({ chatId, numero: String(chatId).split("::").pop(), canal: "oficial" }); setView("whatsapp"); }} />}
       {podeAgenda && view !== "agenda" && <LembreteAgenda onAbrirAgenda={() => setView("agenda")} />}
       <aside className="sidebar">
         <div className="side-topo">
@@ -588,6 +604,7 @@ export default function App() {
         <div className={"content" + (view === "whatsapp" ? " cheia" : "")}>
           {view !== "whatsapp" && <LembreteFoto user={user} setUser={setUser} showToast={showToast} />}
           {view === "whatsapp" && !isSuporte && mod("caixa") && <WhatsApp user={user} showToast={showToast} target={waTarget} onTargetUsed={() => setWaTarget(null)} recarregarSol={carregarMinhasSol} onAbrirLead={(isGer || vendPode("crm")) && mod("crm") ? (id) => { setCrmAbrir(id); setView("crm"); } : null} />}
+          {view === "engenharia" && isGer && mod("disparo") && <EngenhariaVendas showToast={showToast} onAbrirConversa={(chatId) => { setWaTarget({ chatId, numero: String(chatId).split("::").pop(), canal: "oficial" }); setView("whatsapp"); }} />}
           {view === "disparo" && (isGer || isVend) && mod("disparo") && <OficialDisparo isGer={isGer} showToast={showToast} preset={disparoPreset} onPresetUsado={() => setDisparoPreset(null)} />}
           {view === "numeros" && isGer && mod("numeros") && <OficialNumeros showToast={showToast} />}
           {view === "vendas" && (isGer || vendPode("vendas")) && mod("vendas") && <PainelVendas showToast={showToast} isGer={isGer} ehLider={ehLider} />}
@@ -2717,14 +2734,10 @@ function ModalDisparo({ isGer = true, numeros, showToast, onClose, onDone, prese
   const [agendar, setAgendar] = useState(false);
   const [dataHora, setDataHora] = useState("");
   const [enviando, setEnviando] = useState(false);
-  const [ias, setIas] = useState([]);
-  const [iaId, setIaId] = useState("");
   const fileRef = useRef(null);
-
-  useEffect(() => {
-    if (!isGer) { setIas([]); return; }
-    api.ofIAs().then((lista) => setIas((lista || []).filter((x) => x.ativa))).catch(() => setIas([]));
-  }, [isGer]);
+  // v3.1: Engenharia de Vendas ligada? (aí aparece a opção "a IA qualifica")
+  const [engAtiva, setEngAtiva] = useState(false);
+  useEffect(() => { if (isGer) api.engConfig().then((c) => setEngAtiva(!!(c && c.ativa))).catch(() => setEngAtiva(false)); }, [isGer]);
 
   // todos os templates (inclusive os que a Meta ainda está aprovando) — pra mostrar o status da versão com imagem
   const [todosTpl, setTodosTpl] = useState([]);
@@ -2812,8 +2825,9 @@ function ModalDisparo({ isGer = true, numeros, showToast, onClose, onDone, prese
         midiaArquivo: midia ? midia.arquivo : undefined,
         midiaNome: midia ? midia.nome : undefined,
         variaveisCfg: tplEnvio.vars > 0 ? { qtd: tplEnvio.vars, nome: varNome, semNome, fixas } : undefined,
-        nomeCampanha: nomeCampanha || template.name, contatos, iaId: iaId || null,
+        nomeCampanha: nomeCampanha || template.name, contatos,
         pularRecebidos, agendarPara: agendarPara || undefined, destinoLeads,
+        textoPreview: template && template.texto ? aplicarVariaveis(template.texto, variaveisDoContato(varsCfg, "")) : "",
         vendedorDestino: destinoLeads === "vendedor" ? (vendedorDestino || null) : null,
       });
       if (r.agendadoPara) showToast(`Disparo agendado para ${new Date(r.agendadoPara).toLocaleString("pt-BR")} · ${r.total} contato(s)`);
@@ -3053,34 +3067,9 @@ function ModalDisparo({ isGer = true, numeros, showToast, onClose, onDone, prese
                 )}
               </div>
               <div className="dispm-campo">
-                <label>Quem atende quem responder?</label>
-                {isGer ? (
-                  <>
-                    <select className="input" value={iaId} onChange={(e) => setIaId(e.target.value)}>
-                      <option value="">👤 Vendedores (distribuição normal)</option>
-                      {ias.map((ia) => (
-                        <option key={ia.id} value={ia.id}>🤖 {ia.nome} {ia.modo === "qualifica" ? "(qualifica e passa)" : "(fecha sozinha)"}</option>
-                      ))}
-                    </select>
-                    {iaId ? (
-                      <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 6 }}>
-                        A IA vai responder automaticamente quem responder a esse disparo. Os vendedores não recebem (a não ser que a IA passe).
-                      </div>
-                    ) : (
-                      <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 6 }}>
-                        Quem responder cai direto pros vendedores, como sempre.
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 2, padding: "10px 12px", background: "var(--of-soft, #f1f5f9)", borderRadius: 8 }}>
-                    👤 Quem responder cai <b>direto pra você</b>, na <b>Caixa de entrada</b> (aba Oficial).
-                  </div>
-                )}
-              </div>
-              <div className="dispm-campo">
                 <label>Quem responder, vai pra quem?</label>
                 <select className="input" value={destinoLeads} onChange={(e) => setDestinoLeads(e.target.value)}>
+                  {isGer && engAtiva && <option value="ia">🤖 A IA qualifica e passa pro vendedor (Engenharia de Vendas)</option>}
                   <option value="eu">Fica comigo (só eu atendo esses leads)</option>
                   {isGer && <option value="vendedor">Fica com um vendedor (escolher)</option>}
                   <option value="time">Distribuir pro time (rodízio de "Quem recebe os leads")</option>
@@ -3092,7 +3081,9 @@ function ModalDisparo({ isGer = true, numeros, showToast, onClose, onDone, prese
                   </select>
                 )}
                 <span style={{ fontSize: 12, color: "var(--muted)", marginTop: 5, display: "block" }}>
-                  {destinoLeads === "eu"
+                  {destinoLeads === "ia"
+                    ? "A IA conversa com quem responder, qualifica e, no primeiro sinal de interesse, passa pro vendedor da vez com uma nota. Quem pediu pra sair, quem já é cliente e quem já está em atendimento são pulados."
+                    : destinoLeads === "eu"
                     ? "Todo mundo que responder esse disparo cai na SUA caixa de entrada e fica no seu nome."
                     : destinoLeads === "vendedor"
                     ? "Quem responder cai direto na caixa do vendedor escolhido e fica no nome dele."
@@ -9289,11 +9280,9 @@ function OficialNumeros({ showToast }) {
   }
 
   const [carregando, setCarregando] = useState(true);
-  const [iasNum, setIasNum] = useState([]);
   const carregar = () => api.ofNumeros().then((ns) => { setNumeros(ns); setCarregando(false); }).catch((e) => { showToast(e.message); setCarregando(false); });
   useEffect(() => {
     carregar();
-    api.ofIAs().then((l) => setIasNum((l || []).filter((x) => x.ativa))).catch(() => {});
     api.ofWebhookInfo(window.location.origin).then(setWebhook).catch(() => {});
     api.ofGetReenvio().then((r) => setReenvio((r.urls || []).join("\n"))).catch(() => {});
     api.ofInstagram().then(setIgCfg).catch(() => {});
@@ -9452,7 +9441,6 @@ function OficialNumeros({ showToast }) {
   const ativos = numeros.filter((n) => n.ativo).length;
   const qAlta = numeros.filter((n) => n.quality && n.quality.rating === "GREEN").length;
   const qAtencao = numeros.filter((n) => n.quality && (n.quality.rating === "YELLOW" || n.quality.rating === "RED")).length;
-  const comIA = numeros.filter((n) => n.iaId && iasNum.some((x) => x.id === n.iaId)).length;
   const semDono = numeros.filter((n) => !n.vendedorId).length;
   const novoNumero = () => setForm({ apelido: "", numero: "", phoneNumberId: "", wabaId: "", token: "", vendedorId: "" });
   const igAtivo = !!(igCfg && igCfg.ativo && igCfg.temToken);
@@ -9486,7 +9474,7 @@ function OficialNumeros({ showToast }) {
           <div className="onx-kpi"><span><I.wa className="ico" /> Conectados</span><b>{ativos}<small> de {numeros.length}</small></b><em>{ativos === numeros.length ? "todos ativos" : (numeros.length - ativos) + " inativo(s)"}</em></div>
           <div className="onx-kpi bom"><span><I.check className="ico" /> Qualidade alta</span><b>{qAlta}</b><em>prontos pra disparar</em></div>
           <div className={"onx-kpi" + (qAtencao ? " alerta" : "")}><span><I.alert className="ico" /> Pedem atenção</span><b>{qAtencao}</b><em>{qAtencao ? "qualidade média ou baixa" : "nenhum com problema"}</em></div>
-          <div className="onx-kpi"><span><I.spark className="ico" /> Atendidos por IA</span><b>{comIA}</b><em>{semDono} sem dono (distribuição)</em></div>
+          <div className="onx-kpi"><span><I.users className="ico" /> Sem dono</span><b>{semDono}</b><em>{semDono ? "leads vão pro rodízio" : "todos com vendedor"}</em></div>
         </div>
       )}
 
@@ -9524,7 +9512,6 @@ function OficialNumeros({ showToast }) {
       ) : (
         <div className="onx-cards">
           {numeros.map((n) => {
-            const ia = n.iaId ? iasNum.find((x) => x.id === n.iaId) : null;
             return (
               <div key={n.id} className={"onx-card" + (n.ativo ? "" : " off")}>
                 <div className="onx-card-topo">
@@ -9545,7 +9532,6 @@ function OficialNumeros({ showToast }) {
                   {n.vendedorId
                     ? <span className="onx-chip dono"><I.user className="ico" /> {n.vendedorNome || "—"}</span>
                     : <span className="onx-chip"><I.funnel className="ico" /> Sem dono · distribuição por %</span>}
-                  {n.iaId && <span className="onx-chip ia"><I.spark className="ico" /> IA: {ia ? ia.nome : "atende este número"}</span>}
                 </div>
                 <div className="onx-pid">Phone ID <span className="mono">{n.phoneNumberId}</span></div>
                 <div className="onx-card-acoes">
@@ -9558,7 +9544,7 @@ function OficialNumeros({ showToast }) {
                     {testando === n.id ? <span className="spin" /> : <I.check className="ico" />}
                   </button>
                   <button className="onum-acao danger" onClick={() => excluir(n)} title="Excluir"><I.trash className="ico" /></button>
-                  <button className="onx-editar" onClick={() => setForm({ ...n, token: "", iaId: (n.iaId && iasNum.some((x) => x.id === n.iaId)) ? n.iaId : "" })}><I.cog className="ico" /> Editar</button>
+                  <button className="onx-editar" onClick={() => setForm({ ...n, token: "" })}><I.cog className="ico" /> Editar</button>
                 </div>
               </div>
             );
@@ -9755,19 +9741,6 @@ function OficialNumeros({ showToast }) {
                 </select>
                 <div className="onum-dica" style={{ marginTop: 8 }}>
                   Ao vincular um vendedor, <b>só ele</b> vê este número, cria os templates dele e dispara por ele — e todo lead que responder cai <b>direto pra ele</b>.
-                </div>
-              </div>
-
-              <div className="onum-f">
-                <label>Atendente IA deste número <i>(a IA atende os leads que entram por ele)</i></label>
-                <select className="input" value={form.iaId || ""} onChange={(e) => setForm({ ...form, iaId: e.target.value })}>
-                  <option value="">Sem IA — o vendedor atende manualmente</option>
-                  {iasNum.map((ia) => <option key={ia.id} value={ia.id}>{ia.nome} · {ia.modo === "qualifica" ? "qualifica → vendedor" : "fecha sozinha"}</option>)}
-                </select>
-                <div className="onum-dica" style={{ marginTop: 8 }}>
-                  {iasNum.length === 0
-                    ? <>Você ainda não tem nenhuma IA ativa. Crie uma na aba <b>Atendente IA</b> pra poder escolher aqui.</>
-                    : <>Escolhendo uma IA, <b>todo lead novo que responder neste número é atendido pela IA automaticamente</b>. Os outros números ficam sem IA. Você pode assumir qualquer conversa a qualquer momento.</>}
                 </div>
               </div>
 
@@ -11281,16 +11254,6 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
   useEffect(() => { const el = taOfRef.current; if (el && !texto) el.style.height = "auto"; }, [texto]);
   const [tique30, forcarTick] = useState(0); // faz a contagem de 24h atualizar sozinha
   useEffect(() => { const t = setInterval(() => forcarTick((x) => x + 1), 30000); return () => clearInterval(t); }, []);
-  const [iasDisp, setIasDisp] = useState([]);
-  useEffect(() => { if (isGer) api.ofIAs().then((l) => setIasDisp((l || []).filter((x) => x.ativa))).catch(() => {}); }, [isGer]);
-  async function ativarIANaConversa(iaId) {
-    if (!sel || !iaId) return;
-    try {
-      const r = await api.ofAtribuirIAChat(sel, iaId);
-      api.ofChat(sel).then(setConversa);
-      showToast(r.temIA ? `IA "${r.iaNome}" ativada nesta conversa` : "IA desligada");
-    } catch (e) { showToast(e.message); }
-  }
   const nearBottomRef = useRef(true); // usuário está perto do fim?
   const convIdRef = useRef(null);     // qual conversa está aberta
   const msgCountRef = useRef(0);      // qtd de mensagens da última vez
@@ -11329,7 +11292,14 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
   // Alvo vindo do Pipeline (canal oficial): abre a conversa existente ou inicia uma nova
   const alvoOfRef = useRef(null);
   useEffect(() => {
-    if (!target || !target.numero || !carregou) return;
+    if (!target || !(target.numero || target.chatId) || !carregou) return;
+    if (target.chatId) {
+      if (alvoOfRef.current === target.chatId) return;
+      alvoOfRef.current = target.chatId;
+      setSel(target.chatId); setNovaConv(null);
+      onTargetUsed && onTargetUsed();
+      return;
+    }
     if (alvoOfRef.current === target.numero) return;
     alvoOfRef.current = target.numero;
     const num = soDigitos(target.numero);
@@ -11565,16 +11535,6 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
     } catch (e) { showToast(e.message); }
   }
 
-  async function alternarIAConversa() {
-    if (!sel || !conversa) return;
-    const pausar = !conversa.iaPausada;
-    try {
-      await api.ofPausarIAChat(sel, pausar);
-      api.ofChat(sel).then(setConversa);
-      showToast(pausar ? "IA pausada — você assumiu o atendimento" : "IA retomada");
-    } catch (e) { showToast(e.message); }
-  }
-
   async function chamarPeloMeu() {
     if (!conversa) return;
     if (!confirm(`Abrir uma conversa NOVA com ${conversa.nome} pelo seu WhatsApp?\n\nIsso inicia um atendimento do zero no seu número (não continua o oficial).`)) return;
@@ -11681,8 +11641,8 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
   // lista de conversas: só redesenha quando a lista/seleção muda (não a cada letra digitada)
   const listaFiltrada = useMemo(() => chats.filter((c) => {
     if (filtroVend === "todos") return true;
-    if (filtroVend === "ia") return c.comIA;
-    if (filtroVend === "sem") return !c.vendedorId && !c.comIA;
+    if (filtroVend === "ia") return !!c.eng;
+    if (filtroVend === "sem") return !c.vendedorId;
     return c.vendedorId === filtroVend;
   }), [chats, filtroVend]);
   // v2.7.1: gerente que entrou no rodízio também tem conversas — aparece no filtro
@@ -11707,7 +11667,9 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
         </div>
         <div className="of-chat-last">{c.ultima && c.ultima.role === "me" ? <span className="eu">Você: </span> : null}{previaUltima(c.ultima)}</div>
         {isGer && c.vendedorNome && <div className="of-chat-vend">→ {c.vendedorNome}</div>}
-        {isGer && !c.vendedorId && <div className="of-chat-vend sem">→ {c.canal === "instagram" ? "sem responsável" : "aguardando distribuição"}</div>}
+        {isGer && !c.vendedorId && (c.eng && ENG_ESTADO_LB[c.eng.estado]
+          ? <div className="of-chat-vend ia">🤖 {ENG_ESTADO_LB[c.eng.estado]}{c.eng.erro ? " · com erro" : ""}</div>
+          : <div className="of-chat-vend sem">→ {c.canal === "instagram" ? "sem responsável" : "aguardando distribuição"}</div>)}
       </div>
       <div className="of-chat-right">
         <span className={"of-chat-hora" + (c.naoLidas > 0 ? " nova" : "")}>{c.atualizadoEm ? horaCurta(c.atualizadoEm) : ""}</span>
@@ -11732,17 +11694,22 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
   return (
     <div className={"of-inbox" + (sel || novaConv ? " tem-conversa" : "") + (ficha && conversa && !novaConv ? " com-ficha" : "")}>
       <div className="of-inbox-list">
+        {isGer && (
+          <div className="eng-abas-caixa" role="tablist">
+            <button type="button" className={filtroVend !== "ia" ? "on" : ""} onClick={() => filtroVend === "ia" && setFiltroVend("todos")}>Conversas</button>
+            <button type="button" className={filtroVend === "ia" ? "on" : ""} onClick={() => setFiltroVend("ia")}>🤖 IA</button>
+          </div>
+        )}
         <div className="of-inbox-search">
           <I.search className="ico" />
           <input placeholder="Buscar conversa ou mensagem" value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setBusca(""); }} />
           {busca && <button className="of-busca-x" title="Limpar busca" onClick={() => setBusca("")}><I.x className="ico" /></button>}
           {isGer && <button className="of-limpar-btn" title="Limpar conversas" onClick={limpar}><I.trash className="ico" /></button>}
         </div>
-        {(isGer || ehLider) && vendedores.length > 0 && (
+        {(isGer || ehLider) && vendedores.length > 0 && filtroVend !== "ia" && (
           <div style={{ padding: "0 12px 10px" }}>
             <select className="select" style={{ width: "100%" }} value={filtroVend} onChange={(e) => setFiltroVend(e.target.value)}>
               <option value="todos">{ehLider && !isGer ? "Minha equipe (todos)" : "Todos os vendedores"}</option>
-              {isGer && <option value="ia">🤖 Em atendimento por IA</option>}
               {isGer && <option value="sem">Aguardando distribuição</option>}
               {vendedores.map((v) => <option key={v.id} value={v.id}>{v.nome}{v.ehGerente ? " (gerente)" : ""}</option>)}
               {donosForaDaLista.map((v) => <option key={v.id} value={v.id}>{v.nome} (gerente)</option>)}
@@ -11921,16 +11888,6 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
                     {etapas.map((e) => <option key={e.k} value={e.k}>{e.lb}</option>)}
                   </select>
                 )}
-                {isGer && conversa.temIA && (
-                  <button
-                    className="of-acao-btn"
-                    title={conversa.iaPausada ? "A IA está pausada nesta conversa. Clique para devolver o atendimento pra ela." : "A IA está atendendo. Clique para pausar e assumir manualmente."}
-                    style={conversa.iaPausada ? { color: "#1a9d54", borderColor: "#aee3c4" } : { color: "#b07a00", borderColor: "#f0d68a" }}
-                    onClick={() => alternarIAConversa()}
-                  >
-                    <I.spark className="ico" /> {conversa.iaPausada ? "Retomar IA" : "Pausar IA"}
-                  </button>
-                )}
                 <button className="of-acao-btn" title="Transferir para outro vendedor" onClick={() => setShowTransfer((v) => !v)}>
                   <I.users className="ico" /> Transferir
                 </button>
@@ -12100,6 +12057,7 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
                 </div>
               )}
             </div>
+            {conversa.eng && conversa.eng.nota && <NotaIAFixa eng={conversa.eng} />}
             {(() => {
               const camp = conversa.origemDisparo && conversa.campanha ? conversa.campanha : "";
               const orig = conversa.origemLead && !["manual", "ligacao"].includes(conversa.origemLead) && conversa.origemLead !== camp ? conversa.origemLead : "";
@@ -12136,22 +12094,13 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
               <div ref={fimRef} />
             </div>
             {/* barra "Deixar a IA atender este lead?" removida a pedido */}
-            {conversa.iaUltimoErro && (
-              <div style={{ margin: "10px 14px 0", padding: "11px 14px", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 11, color: "#b91c1c", fontSize: 12.5, display: "flex", alignItems: "flex-start", gap: 8 }}>
-                <I.alert className="ico" style={{ flexShrink: 0, marginTop: 1 }} />
-                <span><b>A IA não respondeu.</b> {conversa.iaUltimoErro.motivo}</span>
-              </div>
+            {conversa.eng && conversa.eng.erro && ["qualificando", "fila"].includes(conversa.eng.estado) && (
+              <div className="eng-erro-bar"><I.alert className="ico" /><span><b>A IA não respondeu a última mensagem.</b> {conversa.eng.erro.msg} Você pode responder por ela: a conversa passa pra você.</span></div>
             )}
-            {conversa.temIA && !conversa.iaPausada ? (
-              <div className="of-conv-input" style={{ justifyContent: "center", gap: 10, background: "var(--surface-2)", border: "1px solid var(--line)", borderRadius: 12 }}>
-                <span style={{ color: "var(--brand)", fontSize: 13.5, fontWeight: 600 }}>🤖 A IA está atendendo este lead.</span>
-                {isGer && (
-                  <button className="btn btn-sm" style={{ background: "var(--brand)", color: "#fff", border: "none" }} onClick={() => alternarIAConversa()}>
-                    Pausar IA e assumir
-                  </button>
-                )}
-              </div>
-            ) : (() => {
+            {conversa.eng && ["qualificando", "fila"].includes(conversa.eng.estado) && (
+              <div className="eng-ia-bar"><span className="eng-ia-dot" />{conversa.eng.estado === "fila" ? "Interessado esperando consultor (" + (conversa.eng.filaMotivo || "fila") + "). Se você responder, a conversa passa pra você." : "A IA está conversando com este lead. Se você responder, assume a conversa e a IA para."}</div>
+            )}
+            {(() => {
               // Regra do WhatsApp oficial: só dá pra mandar mensagem livre DEPOIS que o lead
               // responde, e só por 24h. Fora disso a Meta recusa (aquele "!" vermelho).
               // Então em vez de deixar digitar e falhar, avisamos e oferecemos o template.
@@ -13745,6 +13694,482 @@ function PaginaMinhasSolicitacoes({ itens, recarregar, showToast }) {
         />
       )}
       {abertaLive && detalhe(abertaLive)}
+    </div>
+  );
+}
+
+/* ============================================================
+   v3.1 · ENGENHARIA DE VENDAS (telas)
+   Painel (liga/desliga + pipeline só da IA), Métricas, IA (escolher GPT/Gemini/Claude
+   + testar), Treinamento e Regras (prazo, horário, aviso ao vendedor).
+   ============================================================ */
+const ENG_ESTADO_LB = { aguardando: "Sem resposta", qualificando: "Conversando com a IA", fila: "Na fila", com_vendedor: "Com vendedor", sem_interesse: "Sem interesse", saiu: "Pediu pra sair" };
+const ENG_INTERESSE = { alto: "Interesse alto", medio: "Interesse médio", baixo: "Interesse baixo" };
+function engMinRestantes(ts) { if (!ts) return null; return Math.round((ts - Date.now()) / 60000); }
+function engReais(v) { return (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }); }
+function engReaisFino(v) { v = Number(v) || 0; return v > 0 && v < 1 ? "R$ " + v.toFixed(3).replace(".", ",") : engReais(v); }
+function engPct(a, b) { return b ? Math.round((100 * a) / b) + "%" : "—"; }
+
+// nota da IA fixada no topo da conversa (o vendedor lê antes de responder)
+function NotaIAFixa({ eng }) {
+  const n = eng.nota || {};
+  const q = eng.qualificacao || {};
+  const sim = (v) => (v === "sim" ? "sim" : v === "nao" ? "não" : v === "talvez" ? "talvez" : "");
+  const respostas = [
+    q.ja_e_tecnico && ["Já é técnico", sim(q.ja_e_tecnico)],
+    q.tem_assistencia && ["Tem assistência", sim(q.tem_assistencia)],
+    q.pretende_ter_assistencia && ["Pretende ter", sim(q.pretende_ter_assistencia)],
+    q.cidade && ["Cidade", q.cidade],
+  ].filter(Boolean);
+  const rest = eng.prazoEm && !eng.atendido ? engMinRestantes(eng.prazoEm) : null;
+  return (
+    <div className={"eng-nota int-" + (n.interesse || "medio")}>
+      <div className="eng-nota-top">
+        <span className="eng-nota-tag"><I.spark className="ico-inline" /> Nota da IA</span>
+        {n.interesse && <span className="eng-nota-int">{ENG_INTERESSE[n.interesse] || n.interesse}</span>}
+        {rest != null && <span className={"eng-nota-prazo" + (rest <= 1 ? " urg" : "")}><I.clock className="ico-inline" /> {rest > 0 ? "Responda em " + rest + " min" : "Prazo acabando"}</span>}
+      </div>
+      {n.resumo && <p className="eng-nota-resumo">{n.resumo}</p>}
+      {respostas.length > 0 && <div className="eng-nota-resps">{respostas.map(([k, v]) => <span key={k}><b>{k}:</b> {v}</span>)}</div>}
+      {n.proximoPasso && <p className="eng-nota-passo"><b>Próximo passo:</b> {n.proximoPasso}</p>}
+      {q.observacao && <p className="eng-nota-passo"><b>Obs.:</b> {q.observacao}</p>}
+    </div>
+  );
+}
+
+// aviso flutuante: lead novo da IA (vendedor) e alertas (gerente). Pergunta a cada 15 s.
+function AvisosIA({ onAbrir }) {
+  const [avisos, setAvisos] = useState([]);
+  const [, tick] = useState(0);
+  const vistos = useRef(new Set());
+  useEffect(() => {
+    let vivo = true;
+    const buscar = () => api.engMeusAvisos().then((l) => {
+      if (!vivo) return;
+      const lista = Array.isArray(l) ? l : [];
+      const novos = lista.filter((a) => !vistos.current.has(a.id));
+      novos.forEach((a) => vistos.current.add(a.id));
+      if (novos.some((a) => a.tipo === "lead")) { try { const c = new (window.AudioContext || window.webkitAudioContext)(); const o = c.createOscillator(), g = c.createGain(); o.frequency.value = 880; g.gain.value = 0.08; o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + 0.18); } catch (_) {} }
+      setAvisos(lista);
+    }).catch(() => {});
+    buscar();
+    const t = setInterval(buscar, 15000);
+    const t2 = setInterval(() => tick((x) => x + 1), 20000);
+    return () => { vivo = false; clearInterval(t); clearInterval(t2); };
+  }, []);
+  async function fechar(a) { setAvisos((l) => l.filter((x) => x.id !== a.id)); try { await api.engAvisoLido(a.id); } catch (_) {} }
+  if (!avisos.length) return null;
+  return (
+    <Portal>
+      <div className="eng-avisos">
+        {avisos.slice(0, 4).map((a) => {
+          const rest = a.prazoEm ? engMinRestantes(a.prazoEm) : null;
+          return (
+            <div key={a.id} className={"eng-aviso " + a.tipo}>
+              <div className="eng-aviso-top">
+                <b>{a.tipo === "lead" ? "🔥 Lead novo da IA" : a.tipo === "perdeu" ? "⏱️ Prazo encerrado" : "⚠️ Atenção"}</b>
+                <button type="button" className="eng-aviso-x" onClick={() => fechar(a)} title="Fechar">✕</button>
+              </div>
+              <div className="eng-aviso-nome">{a.nome}</div>
+              <div className="eng-aviso-txt">{a.texto}</div>
+              <div className="eng-aviso-foot">
+                {rest != null && a.tipo === "lead" && <span className={rest <= 1 ? "urg" : ""}>{rest > 0 ? "Responda em " + rest + " min" : "Responda agora"}</span>}
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => { fechar(a); onAbrir(a.chatId); }}>Abrir conversa</button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Portal>
+  );
+}
+
+function EngenhariaVendas({ showToast, onAbrirConversa }) {
+  const [aba, setAba] = useState("painel");
+  const [cfg, setCfg] = useState(null);
+  const [salvando, setSalvando] = useState(false);
+  const carregar = () => api.engConfig().then(setCfg).catch((e) => showToast(e.message));
+  useEffect(() => { carregar(); }, []);
+  async function salvar(parcial, msg) {
+    setSalvando(true);
+    try { const c = await api.engSalvarConfig(parcial); setCfg(c); showToast(msg || "✓ Salvo"); }
+    catch (e) { showToast(e.message); }
+    finally { setSalvando(false); }
+  }
+  if (!cfg) return <div className="panel" style={{ padding: 40, textAlign: "center" }}><span className="spin" /></div>;
+  const modelo = (cfg.modelos || []).find((m) => m.id === cfg.modeloConversa) || {};
+  const ABAS = [["painel", "Painel"], ["metricas", "Métricas"], ["ia", "IA"], ["treino", "Treinamento"], ["regras", "Regras e avisos"]];
+  return (
+    <div className="eng">
+      <div className={"eng-hero" + (cfg.ativa ? " on" : "")}>
+        <div className="eng-hero-txt">
+          <div className="eng-hero-eyebrow">{cfg.unidadeNome}</div>
+          <h2>A IA qualifica, o vendedor fecha</h2>
+          <p>A IA conversa com quem responde aos disparos, qualifica e, no primeiro sinal de interesse, passa pro vendedor da vez com uma nota. O vendedor só trabalha com quem já levantou a mão.</p>
+          <div className="eng-hero-chips">
+            <span><I.spark className="ico-inline" /> {modelo.nome || cfg.modeloConversa}</span>
+            <span className={cfg.dentroHorario ? "ok" : ""}><I.clock className="ico-inline" /> {cfg.dentroHorario ? "Time no horário agora" : "Fora do horário do time"}</span>
+            <span><I.users className="ico-inline" /> Prazo de resposta: {cfg.prazoMin} min</span>
+          </div>
+        </div>
+        <button type="button" className={"eng-switch" + (cfg.ativa ? " on" : "")} disabled={salvando}
+          onClick={() => { if (!cfg.ativa || confirm("Desligar a Engenharia de Vendas nesta unidade?\n\nAs conversas que a IA estava atendendo passam pro rodízio normal de vendedores.")) salvar({ ativa: !cfg.ativa }, cfg.ativa ? "Engenharia desligada" : "✓ Engenharia ligada"); }}>
+          <span className="eng-switch-bola" />
+          <b>{cfg.ativa ? "Ligada" : "Desligada"}</b>
+        </button>
+      </div>
+      <div className="eng-abas">
+        {ABAS.map(([k, lb]) => <button key={k} type="button" className={aba === k ? "on" : ""} onClick={() => setAba(k)}>{lb}</button>)}
+      </div>
+      {aba === "painel" && <PipelineIA onAbrirConversa={onAbrirConversa} />}
+      {aba === "metricas" && <MetricasEng />}
+      {aba === "ia" && <EngIA cfg={cfg} salvar={salvar} salvando={salvando} showToast={showToast} />}
+      {aba === "treino" && <EngTreino cfg={cfg} salvar={salvar} salvando={salvando} />}
+      {aba === "regras" && <EngRegras cfg={cfg} salvar={salvar} salvando={salvando} showToast={showToast} />}
+    </div>
+  );
+}
+
+function PipelineIA({ onAbrirConversa }) {
+  const [dados, setDados] = useState(null);
+  const [dias, setDias] = useState(30);
+  const [camp, setCamp] = useState("");
+  const carregar = () => api.engPipeline(dias, camp).then(setDados).catch(() => {});
+  useEffect(() => { carregar(); const t = setInterval(carregar, 20000); return () => clearInterval(t); }, [dias, camp]);
+  if (!dados) return <div className="panel" style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div>;
+  return (
+    <div>
+      <div className="eng-filtros">
+        <select className="select" value={dias} onChange={(e) => setDias(Number(e.target.value))}>
+          {[1, 7, 30, 90].map((d) => <option key={d} value={d}>{d === 1 ? "Hoje" : "Últimos " + d + " dias"}</option>)}
+        </select>
+        <select className="select" value={camp} onChange={(e) => setCamp(e.target.value)}>
+          <option value="">Todos os disparos com IA</option>
+          {(dados.campanhas || []).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+        </select>
+      </div>
+      <div className="eng-kanban">
+        {dados.colunas.map((col) => (
+          <div key={col.k} className={"eng-col c-" + col.k}>
+            <div className="eng-col-h"><span>{col.lb}</span><b>{col.total}</b></div>
+            <div className="eng-col-cards">
+              {col.k === "aguardando" ? (
+                <div className="eng-col-vazio">{col.total ? col.total + " contato(s) receberam o disparo e ainda não responderam." : "Nenhum disparo esperando resposta."}</div>
+              ) : col.cards.length === 0 ? (
+                <div className="eng-col-vazio">Nada aqui por enquanto.</div>
+              ) : col.cards.map((c) => {
+                const rest = c.prazoEm && !c.atendido ? engMinRestantes(c.prazoEm) : null;
+                return (
+                  <button key={c.chatId} type="button" className="eng-card" onClick={() => onAbrirConversa(c.chatId)}>
+                    <div className="eng-card-nome">{c.nome || c.numero}</div>
+                    {c.resumo && <div className="eng-card-resumo">{c.resumo}</div>}
+                    <div className="eng-card-chips">
+                      {c.interesse && <span className={"i-" + c.interesse}>{ENG_INTERESSE[c.interesse]}</span>}
+                      {c.cidade && <span>📍 {c.cidade}</span>}
+                      {c.vendedor && <span>👤 {c.vendedor.split(" ")[0]}</span>}
+                      {c.venda > 0 && <span className="ok">{engReais(c.venda)}</span>}
+                      {rest != null && <span className={rest <= 1 ? "urg" : ""}>⏱️ {rest > 0 ? rest + " min" : "estourando"}</span>}
+                      {c.atendido && col.k === "com_vendedor" && <span className="ok">✓ atendido</span>}
+                      {c.motivo && <span>{c.motivo.replace(/_/g, " ")}</span>}
+                      {c.erro && <span className="urg">IA com erro</span>}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MetricasEng() {
+  const [d, setD] = useState(null);
+  const [dias, setDias] = useState(30);
+  const [camp, setCamp] = useState("");
+  useEffect(() => { setD(null); api.engMetricas(dias, camp).then(setD).catch(() => setD({ erro: true })); }, [dias, camp]);
+  if (!d) return <div className="panel" style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div>;
+  if (d.erro) return <div className="panel" style={{ padding: 24 }}>Não consegui carregar as métricas.</div>;
+  const f = d.funil;
+  const passos = [
+    ["Disparados", f.disparados, null],
+    ["Entregues", f.entregues, f.disparados],
+    ["Responderam", f.responderam, f.entregues || f.disparados],
+    ["Interessados", f.interessados, f.responderam],
+    ["Vendedor atendeu", f.atendidos, f.passados],
+    ["Lead respondeu ao vendedor", f.leadRespondeu, f.atendidos],
+    ["Venda", f.vendas, f.passados],
+  ];
+  const max = Math.max(1, ...passos.map((p) => p[1] || 0));
+  const top = (k) => [...d.vendedores].sort((a, b) => (b[k] || 0) - (a[k] || 0))[0];
+  const tRec = top("recebidos"), tVen = top("vendas"), tConv = [...d.vendedores].filter((v) => v.recebidos >= 3).sort((a, b) => b.conversao - a.conversao)[0];
+  return (
+    <div>
+      <div className="eng-filtros">
+        <select className="select" value={dias} onChange={(e) => setDias(Number(e.target.value))}>
+          {[1, 7, 30, 90].map((x) => <option key={x} value={x}>{x === 1 ? "Hoje" : "Últimos " + x + " dias"}</option>)}
+        </select>
+        <select className="select" value={camp} onChange={(e) => setCamp(e.target.value)}>
+          <option value="">Todos os disparos com IA</option>
+          {(d.campanhas || []).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+        </select>
+      </div>
+      <div className="eng-grid2">
+        <div className="panel eng-funil">
+          <div className="panel-h"><h3>Funil</h3><span className="panel-sub">{engReais(f.faturamento)} vendidos</span></div>
+          <div className="eng-funil-linhas">
+            {passos.map(([lb, n, base]) => (
+              <div key={lb} className="eng-funil-l">
+                <span className="lb">{lb}</span>
+                <div className="barra"><i style={{ width: Math.max(2, (100 * (n || 0)) / max) + "%" }} /></div>
+                <b>{(n || 0).toLocaleString("pt-BR")}</b>
+                <em>{base ? engPct(n, base) : ""}</em>
+              </div>
+            ))}
+          </div>
+          <div className="eng-funil-extra"><span>Sem interesse: <b>{f.semInteresse}</b></span><span>Pediram pra sair: <b>{f.saiu}</b></span><span>Passados ao vendedor: <b>{f.passados}</b></span></div>
+        </div>
+        <div className="panel eng-ia-cards">
+          <div className="panel-h"><h3>Desempenho da IA</h3><span className="panel-sub">{d.ia.modelo}</span></div>
+          <div className="eng-stats">
+            <div><span>Conversou com</span><b>{d.ia.conversas}</b></div>
+            <div><span>Qualificou</span><b>{d.ia.qualificou}</b></div>
+            <div><span>Passou pro vendedor</span><b>{d.ia.passou}</b></div>
+            <div><span>Custo da IA</span><b>{engReaisFino(d.ia.custoBRL)}</b></div>
+            <div><span>Por lead</span><b>{engReaisFino(d.ia.porLeadBRL)}</b></div>
+            <div><span>Por venda</span><b>{d.ia.porVendaBRL ? engReaisFino(d.ia.porVendaBRL) : "—"}</b></div>
+          </div>
+          {Object.keys(d.motivos || {}).length > 0 && (
+            <div className="eng-motivos"><span>Por que não quiseram:</span>{Object.entries(d.motivos).sort((a, b) => b[1] - a[1]).map(([k, v]) => <em key={k}>{k.replace(/_/g, " ")} · {v}</em>)}</div>
+          )}
+        </div>
+      </div>
+      {d.vendedores.length > 0 && (
+        <div className="eng-ranking">
+          {tRec && <div className="eng-rk"><span>Mais recebeu</span><b>{tRec.nome.split(" ")[0]}</b><em>{tRec.recebidos} leads</em></div>}
+          {tVen && tVen.vendas > 0 && <div className="eng-rk ouro"><span>Mais vendeu</span><b>{tVen.nome.split(" ")[0]}</b><em>{tVen.vendas} venda(s) · {engReais(tVen.faturamento)}</em></div>}
+          {tConv && tConv.conversao > 0 && <div className="eng-rk"><span>Converte melhor</span><b>{tConv.nome.split(" ")[0]}</b><em>{tConv.conversao}% dos leads</em></div>}
+        </div>
+      )}
+      <div className="panel" style={{ marginTop: 14 }}>
+        <div className="panel-h"><h3>Por vendedor</h3><span className="panel-sub">leads que a IA passou</span></div>
+        {d.vendedores.length === 0 ? <div style={{ padding: 20, color: "var(--muted)" }}>Assim que a IA passar os primeiros leads, os números de cada vendedor aparecem aqui.</div> : (
+          <div className="eng-tabela-wrap">
+            <table className="eng-tabela">
+              <thead><tr><th>Vendedor</th><th>Recebeu</th><th>Atendeu</th><th>Não atendeu</th><th>1ª resposta</th><th>Lead respondeu</th><th>Vendas</th><th>Conversão</th><th>Faturamento</th><th>Em aberto</th></tr></thead>
+              <tbody>
+                {d.vendedores.map((v) => (
+                  <tr key={v.id}>
+                    <td className="nm"><Avatar nome={v.nome} foto={v.foto} size={26} /> {v.nome}</td>
+                    <td>{v.recebidos}</td><td>{v.atendidos}</td><td>{v.naoAtendeu}</td>
+                    <td>{v.tempoMedioMin == null ? "—" : v.tempoMedioMin < 1 ? "< 1 min" : v.tempoMedioMin + " min"}</td>
+                    <td>{v.leadRespondeu}<small> / {v.leadRespondeu + v.leadNaoRespondeu}</small></td>
+                    <td><b>{v.vendas}</b></td><td>{v.conversao}%</td><td>{engReais(v.faturamento)}</td><td>{v.abertos}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function EngIA({ cfg, salvar, salvando, showToast }) {
+  const [conversa, setConversa] = useState(cfg.modeloConversa);
+  const [leitura, setLeitura] = useState(cfg.modeloLeitura);
+  const [chaves, setChaves] = useState({ gemini: cfg.chaves.gemini || "", openai: cfg.chaves.openai || "", claude: cfg.chaves.claude || "" });
+  const prov = { claude: "Claude (Anthropic)", openai: "GPT (OpenAI)", gemini: "Gemini (Google)" };
+  // custo estimado de uma conversa de qualificação (~4 respostas, ~1.500 tokens de entrada e ~120 de saída cada)
+  const custoConversa = (m) => (4 * (1500 * m.entrada + 120 * m.saida)) / 1e6 * 5.5;
+  const temChave = (p) => !!(cfg.chavesNoServidor[p] || (chaves[p] && chaves[p].length > 4));
+  return (
+    <div className="eng-grid2">
+      <div className="panel">
+        <div className="panel-h"><h3>Qual IA conversa com os leads</h3><span className="panel-sub">dá pra trocar quando quiser</span></div>
+        <div className="eng-modelos">
+          {cfg.modelos.map((m) => (
+            <label key={m.id} className={"eng-modelo" + (conversa === m.id ? " on" : "") + (!temChave(m.provedor) ? " sem-chave" : "")}>
+              <input type="radio" name="mconv" checked={conversa === m.id} onChange={() => setConversa(m.id)} />
+              <div>
+                <b>{m.nome}</b><span>{prov[m.provedor]} · {m.resumo}</span>
+                {!temChave(m.provedor) && <em>Falta a chave {m.provedor === "gemini" ? "do Gemini" : m.provedor === "claude" ? "do Claude" : "da OpenAI"}</em>}
+              </div>
+              <strong>{engReais(custoConversa(m) * 1000)}<small>/mil conversas</small></strong>
+            </label>
+          ))}
+        </div>
+        <div className="eng-campo">
+          <label>IA que lê e resume (análises e avaliação de atendimento)</label>
+          <select className="select" value={leitura} onChange={(e) => setLeitura(e.target.value)}>
+            {cfg.modelos.map((m) => <option key={m.id} value={m.id}>{m.nome} · {prov[m.provedor]}</option>)}
+          </select>
+        </div>
+        <div className="eng-campo">
+          <label>Chaves (opcional: as que já estão no servidor continuam valendo)</label>
+          {["gemini", "openai", "claude"].map((p) => (
+            <div key={p} className="eng-chave">
+              <span>{prov[p]}{cfg.chavesNoServidor[p] ? " ✓ já configurada" : ""}</span>
+              <input className="input" type="password" autoComplete="off" placeholder={p === "gemini" ? "Cole aqui a chave do Google AI Studio" : "Opcional"} value={chaves[p]} onChange={(e) => setChaves({ ...chaves, [p]: e.target.value })} />
+            </div>
+          ))}
+        </div>
+        <button type="button" className="btn btn-primary" disabled={salvando} onClick={() => salvar({ modeloConversa: conversa, modeloLeitura: leitura, chaves })}>Salvar escolha da IA</button>
+        <p className="eng-nota-rodape">Gasto com IA até agora nesta unidade: <b>US$ {(cfg.uso && cfg.uso.usd || 0).toFixed(2)}</b> ({cfg.uso ? cfg.uso.respostas : 0} respostas).</p>
+      </div>
+      <SimuladorIA showToast={showToast} modeloAtual={conversa} />
+    </div>
+  );
+}
+
+function SimuladorIA({ showToast, modeloAtual }) {
+  const ABERTURA = "Oi! Aqui é da Escola Instructiva 😊 Você já pensou em trabalhar com conserto de celular?";
+  const [msgs, setMsgs] = useState([{ papel: "ia", texto: ABERTURA }]);
+  const [txt, setTxt] = useState("");
+  const [pensando, setPensando] = useState(false);
+  const [info, setInfo] = useState(null);
+  const fimRef = useRef(null);
+  useEffect(() => { fimRef.current && fimRef.current.scrollIntoView({ block: "end" }); }, [msgs, pensando]);
+  async function enviar() {
+    const t = txt.trim(); if (!t || pensando) return;
+    const nova = [...msgs, { papel: "lead", texto: t }];
+    setMsgs(nova); setTxt(""); setPensando(true);
+    try {
+      const r = await api.engSimular({ mensagens: nova, modelo: modeloAtual });
+      setMsgs([...nova, ...(r.partes || []).map((p) => ({ papel: "ia", texto: p }))]);
+      setInfo(r);
+    } catch (e) { showToast(e.message); }
+    finally { setPensando(false); }
+  }
+  return (
+    <div className="panel eng-sim">
+      <div className="panel-h"><h3>Testar a IA</h3><button type="button" className="btn btn-sm" onClick={() => { setMsgs([{ papel: "ia", texto: ABERTURA }]); setInfo(null); }}>Recomeçar</button></div>
+      <p className="panel-sub" style={{ padding: "0 18px" }}>Converse como se fosse um lead. Nada vai pro WhatsApp.</p>
+      <div className="eng-sim-msgs">
+        {msgs.map((m, i) => <div key={i} className={"eng-sim-m " + m.papel}>{m.texto}</div>)}
+        {pensando && <div className="eng-sim-m ia digitando"><span /><span /><span /></div>}
+        <div ref={fimRef} />
+      </div>
+      {info && (
+        <div className="eng-sim-info">
+          {info.passou && <span className="ok">✓ Passaria pro vendedor</span>}
+          {info.encerrou && <span>Encerrou a conversa</span>}
+          {(info.acoes || []).length > 0 && <span>Ações: {info.acoes.map((a) => a.nome.replace(/_/g, " ")).join(", ")}</span>}
+          <span>Custo desta resposta: US$ {(info.custoUSD || 0).toFixed(5)}</span>
+        </div>
+      )}
+      <div className="eng-sim-in">
+        <input className="input" placeholder="Escreva como se fosse o lead…" value={txt} onChange={(e) => setTxt(e.target.value)} onKeyDown={(e) => e.key === "Enter" && enviar()} />
+        <button type="button" className="btn btn-primary" disabled={pensando || !txt.trim()} onClick={enviar}>Enviar</button>
+      </div>
+    </div>
+  );
+}
+
+function EngTreino({ cfg, salvar, salvando }) {
+  const [t, setT] = useState({ ...cfg.treinamento, perguntas: [...(cfg.treinamento.perguntas || [])] });
+  const [nome, setNome] = useState(cfg.nomeIA);
+  const [fora, setFora] = useState(cfg.mensagemForaHorario);
+  const setP = (i, v) => setT({ ...t, perguntas: t.perguntas.map((p, k) => (k === i ? v : p)) });
+  return (
+    <div className="panel eng-form">
+      <div className="panel-h"><h3>Treinamento da IA</h3><span className="panel-sub">o que ela sabe e como ela fala</span></div>
+      <div className="eng-campo"><label>Nome que a IA usa</label><input className="input" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Ana" /></div>
+      <div className="eng-campo"><label>Sobre a escola e os cursos</label><textarea className="input" rows={5} value={t.sobre} onChange={(e) => setT({ ...t, sobre: e.target.value })} /></div>
+      <div className="eng-campo">
+        <label>Perguntas de qualificação (uma por mensagem; não precisa responder todas)</label>
+        {t.perguntas.map((p, i) => (
+          <div key={i} className="eng-pergunta">
+            <span>{i + 1}</span>
+            <input className="input" value={p} onChange={(e) => setP(i, e.target.value)} />
+            <button type="button" className="btn btn-sm" onClick={() => setT({ ...t, perguntas: t.perguntas.filter((_, k) => k !== i) })} title="Tirar">✕</button>
+          </div>
+        ))}
+        {t.perguntas.length < 12 && <button type="button" className="btn btn-sm" onClick={() => setT({ ...t, perguntas: [...t.perguntas, ""] })}><I.plus className="ico" /> Adicionar pergunta</button>}
+      </div>
+      <div className="eng-campo"><label>Jeito de falar</label><textarea className="input" rows={3} value={t.jeito} onChange={(e) => setT({ ...t, jeito: e.target.value })} /></div>
+      <div className="eng-campo"><label>O que a IA nunca faz</label><textarea className="input" rows={3} value={t.nunca} onChange={(e) => setT({ ...t, nunca: e.target.value })} /></div>
+      <div className="eng-campo"><label>Mensagem para quem se interessa fora do horário</label><textarea className="input" rows={2} value={fora} onChange={(e) => setFora(e.target.value)} /></div>
+      <div className="eng-campo"><label>Instruções extras (opcional)</label><textarea className="input" rows={3} value={t.extra} onChange={(e) => setT({ ...t, extra: e.target.value })} placeholder="Ex.: se perguntarem de energia solar, diga que temos curso também." /></div>
+      <button type="button" className="btn btn-primary" disabled={salvando} onClick={() => salvar({ nomeIA: nome, treinamento: { ...t, perguntas: t.perguntas.filter((p) => p.trim()) }, mensagemForaHorario: fora }, "✓ Treinamento salvo")}>Salvar treinamento</button>
+    </div>
+  );
+}
+
+function EngRegras({ cfg, salvar, salvando, showToast }) {
+  const [r, setR] = useState({ prazoMin: cfg.prazoMin, tentativas: cfg.tentativas, limiteAbertos: cfg.limiteAbertos, esperaSeg: cfg.esperaSeg, ritmoPorMin: cfg.ritmoPorMin, pularClientes: cfg.pularClientes, pularEmAtendimentoDias: cfg.pularEmAtendimentoDias });
+  const [h, setH] = useState(JSON.parse(JSON.stringify(cfg.horario)));
+  const [aviso, setAviso] = useState({ ...cfg.aviso });
+  const [vends, setVends] = useState([]);
+  const [numeros, setNumeros] = useState([]);
+  useEffect(() => { api.engVendedores().then(setVends).catch(() => {}); api.ofNumeros().then(setNumeros).catch(() => {}); }, []);
+  const DIAS_LB = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+  const num = (k, v) => setR({ ...r, [k]: v === "" ? "" : Number(v) });
+  async function salvarFone(v, tel) {
+    try { await api.engSalvarVendedor(v.id, { telefoneAviso: tel }); setVends((l) => l.map((x) => (x.id === v.id ? { ...x, telefoneAviso: tel.replace(/\D/g, "") } : x))); showToast("✓ WhatsApp de " + v.nome.split(" ")[0] + " salvo"); }
+    catch (e) { showToast(e.message); }
+  }
+  return (
+    <div className="eng-grid2">
+      <div className="panel eng-form">
+        <div className="panel-h"><h3>Passagem pro vendedor</h3></div>
+        <div className="eng-linha3">
+          <div className="eng-campo"><label>Prazo pra responder (min)</label><input className="input" type="number" min={1} value={r.prazoMin} onChange={(e) => num("prazoMin", e.target.value)} /></div>
+          <div className="eng-campo"><label>Tentativas antes de avisar o gestor</label><input className="input" type="number" min={1} max={10} value={r.tentativas} onChange={(e) => num("tentativas", e.target.value)} /></div>
+          <div className="eng-campo"><label>Limite de leads abertos por vendedor</label><input className="input" type="number" min={1} value={r.limiteAbertos} onChange={(e) => num("limiteAbertos", e.target.value)} /></div>
+        </div>
+        <div className="eng-linha3">
+          <div className="eng-campo"><label>Espera pra juntar mensagens (seg)</label><input className="input" type="number" min={0} max={60} value={r.esperaSeg} onChange={(e) => num("esperaSeg", e.target.value)} /></div>
+          <div className="eng-campo"><label>Ritmo do disparo com IA (msg/min)</label><input className="input" type="number" min={5} max={600} value={r.ritmoPorMin} onChange={(e) => num("ritmoPorMin", e.target.value)} /></div>
+          <div className="eng-campo"><label>Pular quem falou com vendedor nos últimos (dias)</label><input className="input" type="number" min={0} value={r.pularEmAtendimentoDias} onChange={(e) => num("pularEmAtendimentoDias", e.target.value)} /></div>
+        </div>
+        <label className="eng-check"><input type="checkbox" checked={!!r.pularClientes} onChange={(e) => setR({ ...r, pularClientes: e.target.checked })} /> Não disparar com a IA pra quem já é cliente (tem venda lançada ou está como matriculado)</label>
+        <div className="eng-campo">
+          <label>Horário do time (fora dele o interessado fica na fila e o prazo não corre)</label>
+          <div className="eng-horario">
+            {["1", "2", "3", "4", "5", "6", "0"].map((d) => (
+              <div key={d} className={"eng-dia" + (h[d].on ? "" : " off")}>
+                <label><input type="checkbox" checked={h[d].on} onChange={(e) => setH({ ...h, [d]: { ...h[d], on: e.target.checked } })} /> {DIAS_LB[d]}</label>
+                <input className="input" type="time" value={h[d].inicio} disabled={!h[d].on} onChange={(e) => setH({ ...h, [d]: { ...h[d], inicio: e.target.value } })} />
+                <span>às</span>
+                <input className="input" type="time" value={h[d].fim} disabled={!h[d].on} onChange={(e) => setH({ ...h, [d]: { ...h[d], fim: e.target.value } })} />
+              </div>
+            ))}
+          </div>
+        </div>
+        <button type="button" className="btn btn-primary" disabled={salvando} onClick={() => salvar({ ...r, horario: h }, "✓ Regras salvas")}>Salvar regras</button>
+      </div>
+      <div className="panel eng-form">
+        <div className="panel-h"><h3>Aviso no WhatsApp pessoal</h3></div>
+        <p className="eng-explica">Quando a IA passa um lead, o vendedor recebe um aviso no CRM na hora e, se você configurar aqui, também no WhatsApp pessoal dele. O aviso usa um modelo de mensagem de <b>utilidade</b> aprovado pela Meta, com 3 campos: {"{{1}}"} nome do lead, {"{{2}}"} resumo da IA e {"{{3}}"} link pra abrir a conversa.</p>
+        <div className="eng-linha3">
+          <div className="eng-campo"><label>Nome do modelo aprovado</label><input className="input" value={aviso.template} placeholder="ex.: aviso_lead_ia" onChange={(e) => setAviso({ ...aviso, template: e.target.value })} /></div>
+          <div className="eng-campo"><label>Sai por qual número</label>
+            <select className="select" value={aviso.numeroId} onChange={(e) => setAviso({ ...aviso, numeroId: e.target.value })}>
+              <option value="">O mesmo número da conversa</option>
+              {numeros.map((n) => <option key={n.id} value={n.id}>{n.apelido || n.numero}</option>)}
+            </select>
+          </div>
+        </div>
+        <button type="button" className="btn" disabled={salvando} onClick={() => salvar({ aviso }, "✓ Aviso salvo")}>Salvar aviso</button>
+        <div className="eng-vends">
+          <div className="eng-vends-h"><span>Quem recebe agora</span><span>WhatsApp pessoal</span></div>
+          {vends.map((v) => <LinhaVendEng key={v.id} v={v} onSalvar={salvarFone} />)}
+          <p className="eng-nota-rodape">Quem recebe e o peso de cada um continuam em <b>Disparo › Quem recebe os leads</b>.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+function LinhaVendEng({ v, onSalvar }) {
+  const [tel, setTel] = useState(v.telefoneAviso || "");
+  return (
+    <div className={"eng-vend" + (v.recebendo ? " on" : "")}>
+      <Avatar nome={v.nome} foto={v.foto} size={28} />
+      <div className="eng-vend-nm"><b>{v.nome}</b><span>{v.recebendo ? "recebendo · peso " + v.peso : "desligado"} · {v.abertos} em aberto</span></div>
+      <input className="input" placeholder="DDD + número" value={tel} onChange={(e) => setTel(e.target.value)} onBlur={() => tel.replace(/\D/g, "") !== (v.telefoneAviso || "") && onSalvar(v, tel)} />
     </div>
   );
 }

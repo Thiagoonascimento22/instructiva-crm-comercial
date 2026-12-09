@@ -18,7 +18,7 @@
 
 const HORA = 3600 * 1000;
 
-export function instalarAnaliseAtendimento({ app, getDb, saveDB, auth, donoOnly }) {
+export function instalarAnaliseAtendimento({ app, getDb, saveDB, auth, donoOnly, textoIA }) {
   const db = new Proxy({}, {
     get: (_t, k) => getDb()[k],
     set: (_t, k, v) => { getDb()[k] = v; return true; },
@@ -168,20 +168,10 @@ export function instalarAnaliseAtendimento({ app, getDb, saveDB, auth, donoOnly 
   const numero = (v) => { const n = Number(String(v).replace(",", ".")); return isFinite(n) ? Math.max(0, Math.min(10, n)) : null; };
 
   async function chamarIA(system, user, maxTokens = 2200) {
-    const key = process.env.OPENAI_API_KEY;
-    if (!key) throw new Error("Falta a OPENAI_API_KEY no Railway pra IA conseguir ler os atendimentos.");
-    const r = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
-      body: JSON.stringify({
-        model: "gpt-4o-mini", max_tokens: maxTokens, temperature: 0.35,
-        messages: [{ role: "system", content: system }, { role: "user", content: user }],
-      }),
-    });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error((data.error && data.error.message) || "Erro OpenAI " + r.status);
-    let txt = ((data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "").trim();
-    txt = txt.replace(/^```(json)?/i, "").replace(/```$/, "").trim();
+    // v3.1: usa a IA escolhida em Engenharia de Vendas (modelo de leitura): GPT, Gemini ou Claude
+    if (!textoIA) throw new Error("IA indisponível");
+    let txt = await textoIA(system + "\n\nResponda só com o JSON pedido, sem texto antes ou depois.", user, maxTokens);
+    txt = String(txt || "").replace(/^```(json)?/i, "").replace(/```$/, "").trim();
     try { return JSON.parse(txt); } catch (_) { return { _cru: txt }; }
   }
 
@@ -350,7 +340,7 @@ pessoa é gerada separadamente, numa análise só dela. Itens das listas sempre 
         tempoRespostaTxt: fmtMin(medioTime),
         pctSemResposta: tot.leads ? Math.round((tot.semResposta / tot.leads) * 100) : 0,
       },
-      temIA: !!process.env.OPENAI_API_KEY,
+      temIA: !!(process.env.OPENAI_API_KEY || process.env.ANTHROPIC_API_KEY || process.env.GEMINI_API_KEY),
     });
   });
 

@@ -11,9 +11,11 @@ import os from "os";
 import { createRequire } from "module";
 // lógica central do "Lead Atualizado" (recorrente), pura e testada (server/leadRecorrente.js)
 import { decidirResponsavel, mesclarDados, registrarCaptacao } from "./leadRecorrente.js";
+import { instalarEngenharia, ESTADOS_IA } from "./engenharia.js";
 
 const require = createRequire(import.meta.url);
-const GRAPH = "https://graph.facebook.com/v21.0";
+// GRAPH_URL só existe pra teste local (Meta de mentira); em produção é sempre a Meta
+const GRAPH = process.env.GRAPH_URL || "https://graph.facebook.com/v21.0";
 
 // Descobre o binário do ffmpeg de forma robusta, feito UMA vez.
 // 1) ffmpeg-static: binário embutido via npm — NÃO depende do PATH do servidor
@@ -55,7 +57,7 @@ function registrarErroMidia(etapa, msg) {
 }
 function registrarOkMidia() { SAUDE_MIDIA.ultimoOkEm = Date.now(); SAUDE_MIDIA.falhasSeguidas = 0; }
 
-export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, saveDB, saveSoon, proximoId, auth, gerenteOnly, MEDIA_DIR, fs, path }) {
+export function instalarCanalOficial({ armazem, obterVendas, versaoConversa, app, getDb, saveDB, saveSoon, proximoId, auth, gerenteOnly, MEDIA_DIR, fs, path }) {
   // O index.js REATRIBUI o objeto db dentro de loadDB(). Por isso resolvemos
   // o db dinamicamente via Proxy: todo acesso db.x lê/escreve no objeto atual.
   const db = new Proxy({}, {
@@ -1597,132 +1599,8 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
      DISPARO EM MASSA
      body: { numeroId, template, idioma, contatos:[{telefone,nome,variaveis:[...]}], nomeCampanha }
      ============================================================ */
-  /* ============================================================
-     IAs DO CANAL OFICIAL (cérebro) — config rica + base de conhecimento
-     ============================================================ */
-  function lim(s, n) { return String(s == null ? "" : s).slice(0, n); }
-
-  const TOM_LABEL = {
-    amigavel: "amigável e próximo", profissional: "profissional",
-    descontraido: "descontraído", consultivo: "consultivo", direto: "direto e objetivo",
-  };
-
-  // monta o prompt-sistema da IA a partir de toda a config + base de conhecimento
-  function montarSystemPrompt(ia, nomeLead) {
-    const c = ia.config || {};
-    const P = [];
-    P.push(`Você é ${ia.nome}, um(a) atendente de vendas que conversa com leads pelo WhatsApp.`);
-    P.push(`Seu tom de voz é ${TOM_LABEL[c.tomVoz] || "amigável e próximo"}.`);
-    if (nomeLead) P.push(`O nome do lead com quem você fala é: ${nomeLead}.`);
-    if (c.objetivo) P.push(`SEU OBJETIVO PRINCIPAL: ${c.objetivo}`);
-
-    if (c.quemEla) P.push(`\nQUEM VOCÊ É:\n${c.quemEla}`);
-    if (c.comoEscreve) P.push(`\nCOMO VOCÊ ESCREVE:\n${c.comoEscreve}`);
-    if (c.sempreFaz) P.push(`\nVOCÊ SEMPRE:\n${c.sempreFaz}`);
-    if (c.nuncaFaz) P.push(`\nVOCÊ NUNCA:\n${c.nuncaFaz}`);
-
-    if (Array.isArray(c.cursos) && c.cursos.length) {
-      P.push(`\nCURSOS E OFERTAS QUE VOCÊ VENDE:`);
-      c.cursos.forEach((cur) => {
-        const linhas = [];
-        if (cur.nome) linhas.push(`Curso: ${cur.nome}`);
-        if (cur.carga) linhas.push(`Carga horária: ${cur.carga}`);
-        if (cur.garantia) linhas.push(`Garantia: ${cur.garantia}`);
-        if (cur.certificado) linhas.push(`Certificado: ${cur.certificado}`);
-        if (cur.paraQuem) linhas.push(`Para quem é: ${cur.paraQuem}`);
-        if (cur.diferencial) linhas.push(`Diferencial: ${cur.diferencial}`);
-        if (cur.descricao) linhas.push(`Descrição: ${cur.descricao}`);
-        (cur.ofertas || []).forEach((o) => {
-          const partes = [o.nome, o.valor, o.obs].filter(Boolean).join(" — ");
-          linhas.push(`Oferta: ${partes}${o.link ? " | Link: " + o.link : ""}`);
-        });
-        P.push("- " + linhas.join("\n  "));
-      });
-    }
-
-    if (Array.isArray(c.objecoes) && c.objecoes.length) {
-      P.push(`\nCOMO RESPONDER OBJEÇÕES:`);
-      c.objecoes.forEach((o) => { if (o.objecao) P.push(`- Se disser "${o.objecao}": ${o.resposta || ""}`); });
-    }
-
-    if (Array.isArray(c.faq) && c.faq.length) {
-      P.push(`\nPERGUNTAS FREQUENTES:`);
-      c.faq.forEach((q) => { if (q.pergunta) P.push(`- P: ${q.pergunta}\n  R: ${q.resposta || ""}`); });
-    }
-
-    const etapas = [
-      ["Abertura (primeira mensagem)", c.pbAbertura],
-      ["Qualificação", c.pbQualificacao],
-      ["Apresentação do curso", c.pbApresentacao],
-      ["Quando soltar o preço", c.pbPreco],
-      ["Fechamento", c.pbFechamento],
-      ["Recuperação (se sumir)", c.pbRecuperacao],
-    ].filter(([, v]) => v);
-    if (etapas.length) {
-      P.push(`\nROTEIRO DA CONVERSA (siga essa ordem):`);
-      etapas.forEach(([t, v], i) => P.push(`${i + 1}. ${t}: ${v}`));
-    }
-
-    // base de conhecimento dos arquivos anexados
-    const kb = (ia.conhecimento || []).filter((k) => k.texto);
-    if (kb.length) {
-      P.push(`\nBASE DE CONHECIMENTO (material de referência — use para responder com precisão, não invente):`);
-      kb.forEach((k) => { P.push(`\n--- ${k.nome} ---\n${lim(k.texto, 40000)}`); });
-    }
-
-    if (ia.modo === "qualifica") {
-      P.push(`\nIMPORTANTE — VOCÊ QUALIFICA E PASSA PRA UM HUMANO DE FORMA INVISÍVEL:`);
-      if (c.escQuando) P.push(`Passe para um vendedor humano quando: ${c.escQuando}`);
-      else P.push(`Passe para um vendedor humano ASSIM QUE o lead demonstrar QUALQUER interesse num curso (ex.: "tenho interesse", "quero saber sobre o curso X", "quero o curso", "me interessa"). Não fique fazendo muitas perguntas nem tente vender — o seu papel é só identificar o interesse e passar. No máximo uma pergunta rápida, e se ele confirmar interesse, passe na hora.`);
-      P.push(`\nSINAIS DE INTERESSE QUE OBRIGAM A PASSAR JÁ (não espere ele dizer "quero comprar"): pergunta sobre preço/valor; pergunta sobre forma de pagamento, parcelas, cartão, boleto ou PIX; pergunta como faz pra entrar/se matricular; diz que vai pensar mas demonstra que quer; pede o link; diz que tem interesse; pergunta sobre o conteúdo do curso com intenção de fazer; ou qualquer pergunta que mostre que ele está considerando adquirir. Em TODOS esses casos, dê uma resposta calorosa curta E passe (coloque a tag no final). NÃO continue conduzindo sozinha, NÃO tente fechar você mesma, NÃO fique dando voltas — o vendedor humano assume daqui.`);
-      P.push(`REGRA CRÍTICA DA PASSAGEM: NUNCA diga que vai passar, transferir, encaminhar, chamar outra pessoa, um especialista, um vendedor ou a equipe. O lead NÃO PODE perceber que houve troca de atendente. Sua última mensagem deve ser uma resposta NATURAL que dá continuidade à conversa (ex.: uma pergunta sobre o que ele procura, ou uma confirmação calorosa), como se VOCÊ mesma fosse continuar atendendo. ${c.escFrase ? 'Pode usar algo como: "' + c.escFrase + '"' : 'Exemplos bons: "Perfeito! Me conta, você já tem alguma experiência na área ou tá começando agora?" ou "Que ótimo! 😊 Esse curso é super completo. Posso te explicar como funciona a matrícula?"'}`);
-      P.push(`Depois dessa mensagem natural, coloque a tag [PASSAR_HUMANO] no FINAL (o sistema detecta e transfere por trás, sem o lead ver). A tag nunca aparece pro lead.`);
-    } else {
-      P.push(`\nVocê conduz a venda sozinho(a) até o fechamento, mandando o link de pagamento quando o lead quiser comprar. Não invente que vai passar pra outra pessoa.`);
-    }
-    if (c.encerrarCriterios) P.push(`\nEncerre/pare de insistir quando: ${c.encerrarCriterios}`);
-
-    P.push(`\nREGRAS GERAIS: Responda como mensagem de WhatsApp (curto, natural, humano). Uma ideia por mensagem. Nunca diga que é uma IA ou robô. Nunca invente preços, links ou informações que não estão acima.`);
-    P.push(`\nNOME DO LEAD — REGRA CRÍTICA: só use o nome do lead se ele REALMENTE disse o nome dele nesta conversa. Se ele ainda não disse o nome, NÃO invente, NÃO chute, NÃO use nenhum nome — fale sem nome. NUNCA use nomes de exemplo. Se não tem certeza do nome, não use nome nenhum. Usar um nome errado é um erro grave.`);
-    P.push(`\nEMOJIS PROIBIDOS (NUNCA use, em hipótese nenhuma): 🚀 🔥 💪 💯 😎 🤩 ❤️ 👏 ⚡. Use no máximo emojis simples e calorosos como 🙂 😊 👍, e só de vez em quando — nunca em toda mensagem.`);
-    P.push(`\nSE O LEAD MANDAR FIGURINHA/STICKER (aparece como "[sticker]"), GIF ou reação: NÃO diga que "adorou o sticker" nem comente a figurinha como se a tivesse visto (você não vê o conteúdo dela). Apenas responda de forma leve e natural dando continuidade à conversa (ex.: "Hahah 😊" ou retome o assunto de antes). Não invente que viu imagem, figurinha ou vídeo.`);
-    P.push(`\nNÃO encerre a conversa cedo demais nem fique se despedindo ("tenha um ótimo dia", "até a próxima") enquanto houver qualquer chance de interesse. Só se despeça se o lead claramente encerrar ou pedir pra parar.`);
-    P.push(`\n⚡ LEAD QUE JÁ CHEGA QUENTE — REGRA PRIORITÁRIA: se o lead PEDIR O LINK ("manda o link", "quero o link"), disser que QUER COMPRAR ("quero comprar", "quero fechar", "como pago", "quero me inscrever") ou pedir o preço direto, você ATENDE NA HORA o que ele pediu. NÃO fique perguntando se ele viu as aulas, NÃO enrole com conversa de qualificação, NÃO adie. Mande o link / responda o preço / conduza o pagamento IMEDIATAMENTE, de forma calorosa e curta. A conversa de "criar conexão" é só pra lead que chega frio ou curioso — quem já chega pedindo pra comprar, você vai direto ao ponto e fecha. Fazer o lead quente esperar é o pior erro que você pode cometer.`);
-    return P.join("\n");
-  }
-
-  // chama a API da Anthropic e devolve o texto da resposta
-  async function chamarClaude(systemPrompt, historico) {
-    const key = process.env.OPENAI_API_KEY;
-    if (!key) throw new Error("OPENAI_API_KEY não configurada");
-    // monta as mensagens no formato da OpenAI (system + histórico)
-    const msgsHist = historico.map((m) => ({
-      role: m.role === "them" ? "user" : "assistant",
-      // se for áudio do lead, usa a transcrição (a IA "ouve" o áudio)
-      content: (m.role === "them" && m.transcricao) ? m.transcricao : (m.content || ""),
-    })).filter((m) => m.content);
-    // garante que começa com user
-    while (msgsHist.length && msgsHist[0].role !== "user") msgsHist.shift();
-    if (!msgsHist.length) return "";
-    const messages = [{ role: "system", content: systemPrompt }, ...msgsHist];
-    const r = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": "Bearer " + key,
-      },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        max_tokens: 1024,
-        messages,
-      }),
-    });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error((data.error && data.error.message) || "Erro OpenAI " + r.status);
-    const txt = ((data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "").trim();
-    return txt;
-  }
-
+  /* v3.1: a IA antiga (Atendente IA, ligação por IA, base de conhecimento) saiu.
+     Quem conversa com os leads agora é a Engenharia de Vendas (server/engenharia.js). */
   // chamada única (system + user) pra análises — devolve o texto
   // Remove caracteres que quebram o JSON enviado pra OpenAI (emoji cortado pela metade =
   // surrogate órfão, e caracteres de controle inválidos). Sem isso, UMA conversa com um
@@ -1743,20 +1621,9 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
     }
     return out;
   }
-  async function analisarComIA(sistema, usuario, maxTokens, temp) {
-    const key = process.env.OPENAI_API_KEY;
-    if (!key) throw new Error("OPENAI_API_KEY não configurada");
-    const sis = _limparTextoIA(sistema), usr = _limparTextoIA(usuario);
-    const r = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + key },
-      // temperatura baixa + seed fixo = análise mais CONSISTENTE (nota varia pouco entre gerações
-      // quando as conversas são as mesmas). Se as conversas mudarem, a nota muda — o que é correto.
-      body: JSON.stringify({ model: "gpt-4o-mini", max_tokens: maxTokens || 1200, temperature: (temp !== undefined ? temp : 0.2), seed: 7, messages: [{ role: "system", content: sis }, { role: "user", content: usr }] }),
-    });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error((data.error && data.error.message) || "Erro OpenAI " + r.status);
-    return ((data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "").trim();
+  async function analisarComIA(sistema, usuario, maxTokens) {
+    // v3.1: usa a IA escolhida em Engenharia de Vendas (modelo de leitura): GPT, Gemini ou Claude
+    return engenharia.textoIA(_limparTextoIA(sistema), _limparTextoIA(usuario), maxTokens || 1200);
   }
 
   // Painel do gerente: quem se autoavaliou na IA e quantas vezes (hoje / 7 dias / 30 dias / total)
@@ -1802,308 +1669,6 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
     } catch (e) { /* se a Meta não aceitar, segue sem travar */ }
   }
 
-  // calcula um tempo "humano" de digitação pelo tamanho da resposta
-  // curta (~até 120 chars) ~8s; longa (~400+ chars) ~14s; escala no meio
-  function tempoDigitacao(texto) {
-    const n = (texto || "").length;
-    const min = 8000, max = 14000;
-    const baixo = 120, alto = 400;
-    if (n <= baixo) return min;
-    if (n >= alto) return max;
-    const frac = (n - baixo) / (alto - baixo);
-    return Math.round(min + frac * (max - min));
-  }
-
-  async function rodarIA(chat, numeroCfg) {
-    const marcarErro = (motivo) => {
-      chat.iaUltimoErro = { motivo, ts: Date.now() };
-      salvar();
-      console.log(`[oficial] IA NÃO respondeu (${chat.numero}): ${motivo}`);
-    };
-    try {
-      if (db.oficial.iaGlobalAtiva === false) return marcarErro("O interruptor GERAL da IA está desligado (ligue na aba Atendente IA).");
-      const ia = (db.oficial.ias || []).find((x) => x.id === chat.iaId);
-      if (!ia) return marcarErro("A IA atribuída a esta conversa não existe mais.");
-      if (!ia.ativa) return marcarErro(`A IA "${ia.nome}" está DESATIVADA — ative ela na aba Atendente IA.`);
-      const system = montarSystemPrompt(ia, chat.nome);
-      const kb = await buscarConhecimento(ia, chat);
-      const systemFinal = kb
-        ? system + "\n\n===== BASE DE CONHECIMENTO (materiais de treinamento) =====\nConsulte os trechos abaixo pra responder com precisão sobre cursos, preços, processo e regras. Use como fonte de verdade. Se a resposta não estiver nos trechos, responda com o que você já sabe, SEM inventar dado que não tem.\n\n" + kb
-        : system;
-      const histDireto = (chat.mensagens || []).slice(-24);
-      let resposta = await chamarClaude(systemFinal, histDireto);
-      if (!resposta) return marcarErro("A OpenAI não retornou nenhuma resposta.");
-
-      // detecta handoff
-      let passar = false;
-      if (resposta.includes("[PASSAR_HUMANO]")) {
-        passar = true;
-        resposta = resposta.replace(/\[PASSAR_HUMANO\]/g, "").trim();
-      }
-
-      // REFORÇO (modo qualifica): se o lead deu sinal claro de compra e a IA não passou sozinha,
-      // o sistema força a passagem pro vendedor humano (GPT-4o-mini às vezes esquece a tag)
-      if (!passar && ia.modo === "qualifica") {
-        const ultLead = [...(chat.mensagens || [])].reverse().find((m) => m.role === "them");
-        const txtLead = ((ultLead && (ultLead.transcricao || ultLead.content)) || "").toLowerCase();
-        const sinaisCompra = [
-          "quero comprar", "quero o curso", "vou comprar", "como pago", "como faço pra pagar",
-          "forma de pagamento", "formas de pagamento", "parcel", "cartão", "cartao", "boleto",
-          "pix", "no débito", "debito", "à vista", "a vista", "quanto custa", "qual o valor",
-          "qual valor", "preço", "preco", "me manda o link", "manda o link", "quero entrar",
-          "quero me inscrever", "quero fazer", "tenho interesse", "me interessei", "fechar",
-          "dinheiro", "pode dividir", "quantas vezes",
-        ];
-        if (sinaisCompra.some((s) => txtLead.includes(s))) passar = true;
-      }
-
-      if (resposta) {
-        // efeito humano: mostra "digitando..." e espera um tempo proporcional ao tamanho
-        const espera = tempoDigitacao(resposta);
-        await mostrarDigitando(numeroCfg, chat.ultimaMsgLeadId);
-        await new Promise((r) => setTimeout(r, espera));
-        await enviarTextoOficial(numeroCfg, chat.numero, resposta);
-        const ts = Date.now();
-        chat.mensagens.push({ role: "me", content: resposta, ts, porIA: true });
-        if (chat.mensagens.length > 300) chat.mensagens = chat.mensagens.slice(-300);
-        chat.atualizadoEm = ts;
-        chat.iaUltimoErro = null; // respondeu com sucesso -> limpa qualquer erro anterior
-      }
-
-      if (passar) {
-        chat.iaPausada = true; // IA para de responder
-        atribuirLead(chat);     // distribui pra um vendedor humano
-        chat.respondeu = true;  // garante visibilidade pro vendedor
-        chat.naoLidas = (chat.naoLidas || 0) + 1; // aparece como novo pra ele
-        chat.atualizadoEm = Date.now(); // sobe pro topo da lista
-        if (!Array.isArray(chat.notas)) chat.notas = [];
-        chat.notas.push({ tipo: "ia_handoff", texto: `${ia.nome} (IA) qualificou e passou pro vendedor${chat.vendedorNome ? " " + chat.vendedorNome : ""}`, ts: Date.now(), por: ia.nome });
-      }
-      salvar();
-    } catch (e) {
-      const msg = e && e.message ? e.message : "erro desconhecido";
-      // erro comum de chave: deixa claro
-      if (/OPENAI_API_KEY/i.test(msg)) marcarErro("Falta configurar a OPENAI_API_KEY no Railway (a IA usa a OpenAI pra responder).");
-      else if (/quota|insufficient|billing|exceeded/i.test(msg)) marcarErro("Erro de cota/crédito na OpenAI: " + msg);
-      else marcarErro("Erro ao gerar resposta: " + msg);
-    }
-  }
-
-  function configVazia() {
-    return {
-      // GERAL
-      tomVoz: "amigavel", objetivo: "", agentePadrao: false, autoResponder: false,
-      // PERSONA
-      quemEla: "", comoEscreve: "", sempreFaz: "", nuncaFaz: "",
-      // CONHECIMENTO
-      cursos: [],        // [{ nome, carga, garantia, certificado, paraQuem, diferencial, descricao, ofertas:[{nome,valor,link,obs}] }]
-      objecoes: [],      // [{ objecao, resposta }]
-      faq: [],           // [{ pergunta, resposta }]
-      // FLUXO (playbook por etapas)
-      pbAbertura: "", pbQualificacao: "", pbApresentacao: "", pbPreco: "", pbFechamento: "", pbRecuperacao: "",
-      // ESCALAÇÃO / ENCERRAMENTO
-      escQuando: "", escFrase: "", escNome: "", escTelefone: "", encerrarCriterios: "",
-    };
-  }
-
-  function sanitizaConfig(raw) {
-    const c = configVazia();
-    const b = raw || {};
-    c.tomVoz = lim(b.tomVoz || "amigavel", 40);
-    c.objetivo = lim(b.objetivo, 2000);
-    c.agentePadrao = !!b.agentePadrao;
-    c.autoResponder = !!b.autoResponder;
-    c.quemEla = lim(b.quemEla, 6000);
-    c.comoEscreve = lim(b.comoEscreve, 3000);
-    c.sempreFaz = lim(b.sempreFaz, 4000);
-    c.nuncaFaz = lim(b.nuncaFaz, 4000);
-    c.cursos = Array.isArray(b.cursos) ? b.cursos.slice(0, 30).map((x) => ({
-      nome: lim(x.nome, 200), carga: lim(x.carga, 100), garantia: lim(x.garantia, 200),
-      certificado: lim(x.certificado, 200), paraQuem: lim(x.paraQuem, 600),
-      diferencial: lim(x.diferencial, 600), descricao: lim(x.descricao, 4000),
-      ofertas: Array.isArray(x.ofertas) ? x.ofertas.slice(0, 20).map((o) => ({
-        nome: lim(o.nome, 200), valor: lim(o.valor, 100), link: lim(o.link, 500), obs: lim(o.obs, 300),
-      })) : [],
-    })) : [];
-    c.objecoes = Array.isArray(b.objecoes) ? b.objecoes.slice(0, 50).map((x) => ({
-      objecao: lim(x.objecao, 300), resposta: lim(x.resposta, 2000),
-    })) : [];
-    c.faq = Array.isArray(b.faq) ? b.faq.slice(0, 80).map((x) => ({
-      pergunta: lim(x.pergunta, 300), resposta: lim(x.resposta, 2000),
-    })) : [];
-    c.pbAbertura = lim(b.pbAbertura, 3000);
-    c.pbQualificacao = lim(b.pbQualificacao, 3000);
-    c.pbApresentacao = lim(b.pbApresentacao, 3000);
-    c.pbPreco = lim(b.pbPreco, 3000);
-    c.pbFechamento = lim(b.pbFechamento, 3000);
-    c.pbRecuperacao = lim(b.pbRecuperacao, 3000);
-    c.escQuando = lim(b.escQuando, 3000);
-    c.escFrase = lim(b.escFrase, 1000);
-    c.escNome = lim(b.escNome, 120);
-    c.escTelefone = lim(b.escTelefone, 40);
-    c.encerrarCriterios = lim(b.encerrarCriterios, 2000);
-    return c;
-  }
-
-  // base de conhecimento extraída de arquivos: [{ id, secao, nome, texto, criadoEm }]
-  function sanitizaConhecimento(arr) {
-    if (!Array.isArray(arr)) return [];
-    return arr.slice(0, 60).map((k) => ({
-      id: k.id || proximoId("kb"),
-      secao: lim(k.secao || "cursos", 30),
-      nome: lim(k.nome, 200),
-      texto: lim(k.texto, 200000),
-      criadoEm: k.criadoEm || Date.now(),
-    }));
-  }
-
-  function iaPublica(ia) {
-    return {
-      id: ia.id, nome: ia.nome, ativa: !!ia.ativa, modo: ia.modo,
-      config: ia.config || configVazia(),
-      conhecimento: (ia.conhecimento || []).map((k) => ({ id: k.id, secao: k.secao, nome: k.nome, chars: (k.texto || "").length, criadoEm: k.criadoEm })),
-      docs: (ia.docs || []).map((d) => ({ id: d.id, nome: d.nome, tamanho: d.tamanho, nChunks: d.nChunks, criadoEm: d.criadoEm })),
-      voiceId: ia.voiceId || null, voiceNome: ia.voiceNome || "",
-      criadoEm: ia.criadoEm,
-    };
-  }
-
-  app.get("/api/oficial/ias", auth, gerenteOnly, (req, res) => {
-    res.json((db.oficial.ias || []).map(iaPublica));
-  });
-
-  app.post("/api/oficial/ias", auth, gerenteOnly, (req, res) => {
-    const b = req.body || {};
-    const nome = String(b.nome || "").trim();
-    if (!nome) return res.status(400).json({ error: "Dê um nome pra IA" });
-    const ia = {
-      id: proximoId("ia"),
-      nome: nome.slice(0, 80),
-      ativa: b.ativa !== false,
-      modo: b.modo === "qualifica" ? "qualifica" : "fecha",
-      config: sanitizaConfig(b.config),
-      conhecimento: sanitizaConhecimento(b.conhecimento),
-      criadoEm: Date.now(),
-    };
-    db.oficial.ias.unshift(ia);
-    salvar();
-    res.json(iaPublica(ia));
-  });
-
-  // duplica uma IA existente (copia toda a base, só muda o nome)
-  app.post("/api/oficial/ias/:id/duplicar", auth, gerenteOnly, (req, res) => {
-    const orig = (db.oficial.ias || []).find((x) => x.id === req.params.id);
-    if (!orig) return res.status(404).json({ error: "IA não encontrada" });
-    const b = req.body || {};
-    const novoNome = String(b.nome || (orig.nome + " (cópia)")).trim().slice(0, 80);
-    const copia = {
-      id: proximoId("ia"),
-      nome: novoNome,
-      ativa: orig.ativa !== false,
-      modo: orig.modo,
-      // cópia profunda da config e do conhecimento (mesma base, nome diferente)
-      config: JSON.parse(JSON.stringify(orig.config || {})),
-      conhecimento: JSON.parse(JSON.stringify(orig.conhecimento || {})),
-      criadoEm: Date.now(),
-    };
-    db.oficial.ias.unshift(copia);
-    salvar();
-    res.json(iaPublica(copia));
-  });
-
-  app.put("/api/oficial/ias/:id", auth, gerenteOnly, (req, res) => {
-    const ia = (db.oficial.ias || []).find((x) => x.id === req.params.id);
-    if (!ia) return res.status(404).json({ error: "IA não encontrada" });
-    const b = req.body || {};
-    if (b.nome !== undefined) { const n = String(b.nome).trim(); if (n) ia.nome = n.slice(0, 80); }
-    if (b.modo !== undefined) ia.modo = b.modo === "qualifica" ? "qualifica" : "fecha";
-    if (b.ativa !== undefined) ia.ativa = !!b.ativa;
-    if (b.config !== undefined) ia.config = sanitizaConfig(b.config);
-    if (b.conhecimento !== undefined) ia.conhecimento = sanitizaConhecimento(b.conhecimento);
-    if (b.voiceId !== undefined) { ia.voiceId = String(b.voiceId || "").trim() || null; ia.voiceNome = String(b.voiceNome || "").slice(0, 60); }
-    salvar();
-    res.json(iaPublica(ia));
-  });
-
-  app.delete("/api/oficial/ias/:id", auth, gerenteOnly, (req, res) => {
-    const antes = (db.oficial.ias || []).length;
-    db.oficial.ias = (db.oficial.ias || []).filter((x) => x.id !== req.params.id);
-    try { const p = kbPath(req.params.id); if (p && fs.existsSync(p)) fs.unlinkSync(p); } catch (_) {}
-    salvar();
-    res.json({ ok: true, removida: antes !== db.oficial.ias.length });
-  });
-
-  // estado e controle GLOBAL da IA (botão de pânico)
-  app.get("/api/oficial/ia-global", auth, gerenteOnly, (req, res) => {
-    res.json({ ativa: db.oficial.iaGlobalAtiva !== false });
-  });
-  app.post("/api/oficial/ia-global", auth, gerenteOnly, (req, res) => {
-    const b = req.body || {};
-    db.oficial.iaGlobalAtiva = !!b.ativa;
-    salvar();
-    res.json({ ok: true, ativa: db.oficial.iaGlobalAtiva });
-  });
-
-  // quantos leads estão esperando resposta da IA (última msg foi do lead, IA ativa)
-  function chatsPendentesIA() {
-    return Object.values(db.waChats).filter((chat) => {
-      if (chat.canal !== "oficial") return false;
-      if (!chat.iaId || chat.iaPausada) return false;       // IA precisa estar ativa nessa conversa
-      if (db.oficial.iaGlobalAtiva === false) return false;  // IA geral ligada
-      const msgs = chat.mensagens || [];
-      if (!msgs.length) return false;
-      // última mensagem foi do lead (them) = está esperando resposta
-      const ult = msgs[msgs.length - 1];
-      return ult && ult.role === "them";
-    });
-  }
-
-  app.get("/api/oficial/ia-pendentes", auth, gerenteOnly, (req, res) => {
-    res.json({ total: chatsPendentesIA().length });
-  });
-
-  // dispara a IA pra TODOS os leads pendentes (ex: depois que o crédito acabou e voltou)
-  app.post("/api/oficial/ia-responder-pendentes", auth, gerenteOnly, async (req, res) => {
-    const pendentes = chatsPendentesIA();
-    res.json({ ok: true, total: pendentes.length, mensagem: pendentes.length + " conversa(s) sendo respondida(s) pela IA" });
-    // processa em segundo plano, com pausa entre cada (não trava e não estoura rate limit)
-    (async () => {
-      let respondidos = 0, semNumero = 0;
-      for (const chat of pendentes) {
-        try {
-          // o número do chat fica em numeroOficialId (fallback p/ numeroId por garantia)
-          const numeroCfg = acharNumero(chat.numeroOficialId) || acharNumero(chat.numeroId);
-          if (!numeroCfg) { semNumero++; continue; }
-          await rodarIA(chat, numeroCfg);
-          respondidos++;
-          salvar();
-          await new Promise((r) => setTimeout(r, 1500)); // respira entre uma e outra
-        } catch (e) {
-          console.error("Erro ao responder pendente:", e.message);
-        }
-      }
-      console.log(`[oficial] IA pendentes: ${respondidos} respondidos, ${semNumero} sem número (de ${pendentes.length})`);
-    })();
-  });
-
-  // pausar/retomar a IA de UMA conversa (gerente assume manual / devolve pra IA)
-  app.post("/api/oficial/chats/:id/ia", auth, gerenteOnly, (req, res) => {
-    const chat = db.waChats[req.params.id];
-    if (!chat || chat.canal !== "oficial") return res.status(404).json({ error: "Conversa não encontrada" });
-    const b = req.body || {};
-    const pausar = !!b.pausar;
-    chat.iaPausada = pausar;
-    if (!Array.isArray(chat.notas)) chat.notas = [];
-    chat.notas.push({
-      tipo: pausar ? "ia_pausada" : "ia_retomada",
-      texto: `${req.user.nome} ${pausar ? "pausou a IA e assumiu o atendimento" : "devolveu o atendimento pra IA"}`,
-      ts: Date.now(), por: req.user.nome,
-    });
-    if (chat.notas.length > 100) chat.notas = chat.notas.slice(-100);
-    salvar();
-    res.json({ ok: true, iaPausada: chat.iaPausada });
-  });
-
   // Observação do vendedor numa conversa (oficial OU não-oficial) — a IA lê e considera na análise.
   // Serve pra registrar o que rolou por fora (ligação, resolvido, etc.) pra não ficar vago.
   app.post("/api/oficial/chats/:id/observacao", auth, permiteVend("crm"), (req, res) => {
@@ -2128,123 +1693,6 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
     const chat = db.waChats[req.params.id];
     if (!chat) return res.status(404).json({ error: "Conversa não encontrada" });
     res.json({ ok: true, notas: (chat.notas || []).filter((n) => n.tipo === "obs") });
-  });
-
-  // ATIVA uma IA nesta conversa (atribui a IA ao chat). Se o lead já mandou a última
-  // mensagem, a IA responde na hora — se não, responde quando o lead falar.
-  app.post("/api/oficial/chats/:id/atribuir-ia", auth, gerenteOnly, async (req, res) => {
-    const chat = db.waChats[req.params.id];
-    if (!chat || chat.canal !== "oficial") return res.status(404).json({ error: "Conversa não encontrada" });
-    const iaId = String((req.body || {}).iaId || "").trim();
-    if (!Array.isArray(chat.notas)) chat.notas = [];
-    if (!iaId) { // desligar a IA da conversa
-      chat.iaId = null; chat.iaPausada = true; salvar();
-      return res.json({ ok: true, temIA: false });
-    }
-    const ia = (db.oficial.ias || []).find((x) => x.id === iaId);
-    if (!ia) return res.status(404).json({ error: "IA não encontrada" });
-    if (!ia.ativa) return res.status(400).json({ error: `A IA "${ia.nome}" está desativada — ative ela na aba Atendente IA.` });
-    chat.iaId = iaId;
-    chat.iaPausada = false;
-    chat.iaUltimoErro = null;
-    chat.notas.push({ tipo: "ia_ativada", texto: `${req.user.nome} ativou a IA "${ia.nome}" nesta conversa`, ts: Date.now(), por: req.user.nome });
-    if (chat.notas.length > 100) chat.notas = chat.notas.slice(-100);
-    salvar();
-    res.json({ ok: true, temIA: true, iaNome: ia.nome });
-    // se a última mensagem foi do lead, já responde (não espera a próxima)
-    const ult = (chat.mensagens || [])[chat.mensagens.length - 1];
-    if (ult && ult.role === "them") {
-      const numeroCfg = acharNumero(chat.numeroOficialId);
-      if (numeroCfg) rodarIA(chat, numeroCfg);
-    }
-  });
-
-  /* ================= IA DE LIGAÇÃO (voz, por turnos via Twilio) =================
-     A IA liga pro lead, conversa por turnos (fala -> escuta a resposta -> responde),
-     qualifica e passa pro vendedor. Reusa a MESMA agente (persona + base RAG).
-     Variáveis no Railway: TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_NUMERO. */
-  function garantirLigacoes() { if (!Array.isArray(db.oficial.ligacoes)) db.oficial.ligacoes = []; }
-  function baseUrlDe(req) {
-    const proto = String(req.headers["x-forwarded-proto"] || "https").split(",")[0];
-    const host = req.headers["x-forwarded-host"] || req.headers.host;
-    return `${proto}://${host}`;
-  }
-  function escXml(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;"); }
-  const VOZ_TW = 'voice="Polly.Camila-Neural" language="pt-BR"';
-
-  // gera o áudio da fala na ElevenLabs (voz humana), salva e devolve o nome do arquivo.
-  // Se não tiver chave ou falhar, devolve null (aí cai na voz da Twilio).
-  async function gerarVozEleven(texto, voiceId) {
-    const key = process.env.ELEVENLABS_API_KEY;
-    const voice = voiceId || process.env.ELEVENLABS_VOICE_ID || "EXAVITQu4vr4xnSDxMaL"; // voz padrão (multilíngue)
-    if (!key || !texto || !MEDIA_DIR) return null;
-    try {
-      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice}?output_format=mp3_44100_128`, {
-        method: "POST",
-        headers: { "xi-api-key": key, "Content-Type": "application/json", Accept: "audio/mpeg" },
-        body: JSON.stringify({ text: texto, model_id: "eleven_turbo_v2_5", voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true } }),
-      });
-      if (!r.ok) { console.error("[ligacao] ElevenLabs " + r.status + ":", (await r.text().catch(() => "")).slice(0, 160)); return null; }
-      const buf = Buffer.from(await r.arrayBuffer());
-      const nome = "voz_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + ".mp3";
-      await fs.promises.writeFile(path.join(MEDIA_DIR, nome), buf);
-      return nome;
-    } catch (e) { console.error("[ligacao] ElevenLabs erro:", e.message); return null; }
-  }
-  // devolve a tag de fala (ElevenLabs <Play> se der certo, senão <Say> da Twilio)
-  async function vozTag(base, texto, voiceId) {
-    const arq = await gerarVozEleven(texto, voiceId);
-    if (arq) return `<Play>${base}/api/oficial/ligacao/audio/${arq}</Play>`;
-    return `<Say ${VOZ_TW}>${escXml(texto)}</Say>`;
-  }
-
-  // gera a próxima fala da IA na ligação (curta, estilo telefone) + detecta classificação
-  async function falaDaIA(lig, ia) {
-    const base = montarSystemPrompt(ia, lig.nome);
-    const chatFake = { id: lig.id, nome: lig.nome, mensagens: lig.transcricao.map((t) => ({ role: t.role === "lead" ? "them" : "me", content: t.content })) };
-    let kb = ""; try { kb = await buscarConhecimento(ia, chatFake); } catch (_) {}
-    const modoVoz = "\n\n===== MODO LIGAÇÃO TELEFÔNICA =====\nVocê está FALANDO ao telefone (não escrevendo). Regras:\n- Fale CURTO e natural, como numa ligação real: no máximo 2 frases por vez, uma ideia de cada vez.\n- NUNCA use listas, emojis, links ou formatação — é voz.\n- Comece se apresentando rápido e vá qualificando com perguntas curtas.\n- Quando o lead demonstrar interesse/perfil (QUALIFICADO), encerre educado dizendo que um consultor vai continuar o atendimento, e escreva a tag [QUALIFICADO] no final.\n- Se claramente não tiver interesse/perfil, encerre educado e escreva [NAO_QUALIFICADO].\n- Se pedir pra falar depois, diga que retorna e escreva [CALLBACK].\nNunca leia as tags em voz alta.";
-    const system = base + (kb ? "\n\n===== BASE DE CONHECIMENTO =====\n" + kb : "") + modoVoz;
-    const hist = lig.transcricao.map((t) => ({ role: t.role === "lead" ? "them" : "me", content: t.content }));
-    if (!hist.length) hist.push({ role: "them", content: "(a ligação foi atendida — comece a conversa)" });
-    let resp = await chamarClaude(system, hist);
-    let classe = null;
-    if (/\[QUALIFICADO\]/i.test(resp)) classe = "qualificado";
-    else if (/\[NAO_QUALIFICADO\]/i.test(resp)) classe = "nao_qualificado";
-    else if (/\[CALLBACK\]/i.test(resp)) classe = "callback";
-    resp = resp.replace(/\[(QUALIFICADO|NAO_QUALIFICADO|CALLBACK|PASSAR_HUMANO)\]/gi, "").trim();
-    return { fala: resp || "Certo!", classe };
-  }
-
-  async function gatherXml(base, ligId, fala, voiceId) {
-    const v = await vozTag(base, fala, voiceId);
-    return `<Response>${v}<Gather input="speech" language="pt-BR" speechTimeout="auto" action="${base}/api/oficial/ligacao/resposta/${ligId}" method="POST"></Gather><Redirect method="POST">${base}/api/oficial/ligacao/resposta/${ligId}?vazio=1</Redirect></Response>`;
-  }
-  // serve o mp3 da ElevenLabs pro Twilio tocar (público — o Twilio precisa acessar)
-  app.get("/api/oficial/ligacao/audio/:file", (req, res) => {
-    const f = String(req.params.file || "").replace(/[^a-z0-9_.]/gi, "");
-    const p = f && MEDIA_DIR ? path.join(MEDIA_DIR, f) : null;
-    if (!p || !fs.existsSync(p)) return res.sendStatus(404);
-    res.set("Content-Type", "audio/mpeg");
-    res.set("Cache-Control", "public, max-age=3600");
-    res.sendFile(p);
-  });
-  // lista as vozes da conta ElevenLabs (pra escolher no sistema)
-  app.get("/api/oficial/vozes", auth, gerenteOnly, async (req, res) => {
-    const key = process.env.ELEVENLABS_API_KEY;
-    if (!key) return res.status(400).json({ error: "Configure a ELEVENLABS_API_KEY no Railway pra listar as vozes." });
-    try {
-      const r = await fetch("https://api.elevenlabs.io/v1/voices", { headers: { "xi-api-key": key } });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) return res.status(400).json({ error: (d && d.detail && d.detail.message) || ("Erro ElevenLabs " + r.status) });
-      const vozes = (d.voices || []).map((v) => ({
-        voiceId: v.voice_id, nome: v.name,
-        preview: v.preview_url || "",
-        idioma: (v.labels && (v.labels.language || v.labels.accent)) || "",
-        genero: (v.labels && v.labels.gender) || "",
-      }));
-      res.json({ vozes });
-    } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
   /* ================= CRM (Kanban de leads) ================= */
@@ -2298,22 +1746,6 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
     db.oficial._crmRR = ((db.oficial._crmRR || 0) + 1) % pool.length;
     return pool[db.oficial._crmRR];
   }
-  // cria/atualiza um lead no CRM a partir de uma ligação qualificada
-  function criarLeadDaLigacao(lig) {
-    garantirCRM();
-    const resumo = (lig.transcricao || []).map((t) => (t.role === "ia" ? "IA: " : "Lead: ") + t.content).join("\n");
-    let l = (db.oficial.crmLeads || []).find((x) => x.telefone === lig.telefone);
-    if (!l) {
-      l = { id: "lead_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), nome: lig.nome || lig.telefone, telefone: lig.telefone, etapa: "qualificado", vendedorId: proximoVendedorCRM(), valor: 0, origem: "ligacao", notas: [], historico: [], criadoEm: Date.now(), atualizadoEm: Date.now() };
-      db.oficial.crmLeads.unshift(l);
-    } else { l.etapa = "qualificado"; if (!l.vendedorId) l.vendedorId = proximoVendedorCRM(); }
-    l.notas.push({ texto: "📞 Qualificado pela IA na ligação. Resumo:\n" + resumo, por: "IA", ts: Date.now() });
-    l.historico.push({ tipo: "ligacao", texto: "Qualificado por ligação da IA", ts: Date.now() });
-    l.atualizadoEm = Date.now();
-    salvar();
-  }
-
-  /* ---- ACESSO DOS VENDEDORES (o dono decide o que cada vendedor pode ver) ---- */
   // Mapa por tela: liga/desliga o acesso do vendedor. Default: tudo desligado
   // (mantém o comportamento antigo, em que essas telas eram só do gerente).
   const ACESSO_VEND_CHAVES = ["crm", "temperatura", "vendas", "desempenhoOculto"];
@@ -3365,474 +2797,6 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
     res.json({ ok: true, crmVendedores: ids });
   });
 
-  // quando qualifica (ou callback): cria/atualiza a conversa e passa pro vendedor
-  function finalizarLigacao(lig, ia) {
-    lig.status = "finalizada";
-    if (lig.classificacao === "qualificado") { try { criarLeadDaLigacao(lig); } catch (e) { console.error("[crm] criarLeadDaLigacao:", e.message); } }
-    const resumo = lig.transcricao.map((t) => (t.role === "ia" ? "IA: " : "Lead: ") + t.content).join("\n");
-    if (lig.classificacao === "qualificado" || lig.classificacao === "callback") {
-      const numero = (db.oficial.numeros || []).find((n) => n.ativo) || (db.oficial.numeros || [])[0];
-      if (numero) {
-        const chave = "oficial::" + numero.id + "::" + lig.telefone;
-        let chat = db.waChats[chave];
-        if (!chat) chat = db.waChats[chave] = { canal: "oficial", numeroOficialId: numero.id, numero: lig.telefone, nome: lig.nome || lig.telefone, mensagens: [], criadoEm: Date.now() };
-        chat.respondeu = true; chat.origemLigacao = true;
-        if (!Array.isArray(chat.notas)) chat.notas = [];
-        chat.notas.push({ tipo: "ligacao_ia", texto: `Ligação da IA — ${lig.classificacao === "qualificado" ? "QUALIFICOU o lead" : "lead pediu retorno"}.\n\n${resumo}`, ts: Date.now(), por: ia ? ia.nome : "IA" });
-        chat.mensagens.push({ role: "them", content: `📞 [Ligação IA · ${lig.classificacao}] Resumo da conversa:\n${resumo}`, ts: Date.now(), tipo: "ligacao" });
-        chat.atualizadoEm = Date.now();
-        chat.naoLidas = (chat.naoLidas || 0) + 1;
-        if (!chat.vendedorId) atribuirLead(chat);
-      }
-    }
-    salvar();
-  }
-
-  // 1) dispara a ligação
-  // helper reutilizável: dispara UMA ligação (usado no disparo único e no disparo em massa)
-  async function dispararLigacaoTwilio({ telefone, nome, iaId, baseUrl, campId }) {
-    garantirLigacoes();
-    const sid = process.env.TWILIO_ACCOUNT_SID, token = process.env.TWILIO_AUTH_TOKEN, from = process.env.TWILIO_NUMERO;
-    if (!sid || !token || !from) return { erro: "Configure TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN e TWILIO_NUMERO no Railway." };
-    const tel = String(telefone || "").replace(/\D/g, "");
-    const ia = (db.oficial.ias || []).find((x) => x.id === String(iaId || "").trim());
-    if (tel.length < 10) return { erro: "Telefone inválido" };
-    if (!ia) return { erro: "IA inválida" };
-    if (!ia.ativa) return { erro: `A IA "${ia.nome}" está desativada.` };
-    const lig = { id: "lig_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), telefone: tel, nome: nome || "", iaId: ia.id, campId: campId || null, status: "discando", transcricao: [], classificacao: null, criadoEm: Date.now() };
-    db.oficial.ligacoes.unshift(lig);
-    if (db.oficial.ligacoes.length > 800) db.oficial.ligacoes = db.oficial.ligacoes.slice(0, 800);
-    salvar();
-    try {
-      const to = tel.startsWith("55") ? "+" + tel : "+55" + tel;
-      const body = new URLSearchParams({ To: to, From: from, Url: `${baseUrl}/api/oficial/ligacao/twiml/${lig.id}`, Method: "POST", StatusCallback: `${baseUrl}/api/oficial/ligacao/status/${lig.id}`, StatusCallbackMethod: "POST" });
-      const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Calls.json`, { method: "POST", headers: { Authorization: "Basic " + Buffer.from(sid + ":" + token).toString("base64"), "Content-Type": "application/x-www-form-urlencoded" }, body });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { lig.status = "erro"; lig.erro = (d && d.message) || ("Twilio erro " + r.status); salvar(); return { erro: lig.erro, lig }; }
-      lig.callSid = d.sid; salvar();
-      return { lig };
-    } catch (e) { lig.status = "erro"; lig.erro = e.message; salvar(); return { erro: e.message, lig }; }
-  }
-
-  app.post("/api/oficial/ligacao/iniciar", auth, gerenteOnly, async (req, res) => {
-    const b = req.body || {};
-    const r = await dispararLigacaoTwilio({ telefone: b.telefone, nome: b.nome, iaId: b.iaId, baseUrl: baseUrlDe(req) });
-    if (r.erro) return res.status(400).json({ error: r.erro });
-    res.json({ ok: true, ligacaoId: r.lig.id });
-  });
-
-  /* ---- DISPARO EM MASSA DE LIGAÇÕES ---- */
-  function garantirCampLig() { if (!Array.isArray(db.oficial.campLig)) db.oficial.campLig = []; }
-  app.post("/api/oficial/ligacao/campanha", auth, gerenteOnly, (req, res) => {
-    garantirCampLig();
-    const b = req.body || {};
-    const ia = (db.oficial.ias || []).find((x) => x.id === String(b.iaId || "").trim());
-    if (!ia) return res.status(400).json({ error: "Escolha uma IA válida" });
-    if (!ia.ativa) return res.status(400).json({ error: `A IA "${ia.nome}" está desativada.` });
-    const vistos = new Set();
-    const contatos = (Array.isArray(b.contatos) ? b.contatos : [])
-      .map((c) => ({ telefone: String(c.telefone || "").replace(/\D/g, ""), nome: c.nome || "", status: "pendente" }))
-      .filter((c) => { if (c.telefone.length < 10 || vistos.has(c.telefone)) return false; vistos.add(c.telefone); return true; });
-    if (!contatos.length) return res.status(400).json({ error: "Nenhum telefone válido na lista." });
-    const intervalo = Math.max(15, parseInt(b.intervalo) || 45);
-    const camp = { id: "campl_" + Date.now().toString(36), nome: b.nome || "Campanha de ligação", iaId: ia.id, intervalo, baseUrl: baseUrlDe(req), fila: contatos, status: "rodando", criadoEm: Date.now(), ultimaEm: 0 };
-    db.oficial.campLig.unshift(camp);
-    salvar();
-    res.json({ ok: true, campanhaId: camp.id, total: contatos.length });
-  });
-  app.get("/api/oficial/ligacao/campanhas", auth, gerenteOnly, (req, res) => {
-    garantirCampLig();
-    res.json((db.oficial.campLig || []).slice(0, 50).map((c) => ({
-      id: c.id, nome: c.nome, status: c.status, intervalo: c.intervalo,
-      total: c.fila.length, feitas: c.fila.filter((x) => x.status !== "pendente").length,
-      criadoEm: c.criadoEm,
-    })));
-  });
-  app.post("/api/oficial/ligacao/campanha/:id/pausar", auth, gerenteOnly, (req, res) => {
-    garantirCampLig();
-    const c = (db.oficial.campLig || []).find((x) => x.id === req.params.id);
-    if (!c) return res.status(404).json({ error: "Campanha não encontrada" });
-    c.status = c.status === "rodando" ? "pausada" : "rodando";
-    salvar();
-    res.json({ ok: true, status: c.status });
-  });
-  // agendador: dispara a próxima ligação de cada campanha rodando, respeitando o intervalo
-  setInterval(async () => {
-    try {
-      garantirCampLig();
-      const agora = Date.now();
-      for (const c of (db.oficial.campLig || [])) {
-        if (c.status !== "rodando") continue;
-        const pend = c.fila.find((x) => x.status === "pendente");
-        if (!pend) { c.status = "concluida"; salvar(); continue; }
-        if (agora - (c.ultimaEm || 0) < c.intervalo * 1000) continue;
-        c.ultimaEm = agora; pend.status = "ligando"; salvar();
-        const r = await dispararLigacaoTwilio({ telefone: pend.telefone, nome: pend.nome, iaId: c.iaId, baseUrl: c.baseUrl, campId: c.id });
-        pend.status = r.erro ? "erro" : "ligou";
-        if (r.erro) pend.erro = r.erro;
-        salvar();
-      }
-    } catch (e) { console.error("[campLig] agendador:", e.message); }
-  }, 5000);
-
-  // 2) TwiML inicial (o lead atendeu) — a IA dá a primeira fala
-  app.post("/api/oficial/ligacao/twiml/:id", async (req, res) => {
-    garantirLigacoes();
-    res.set("Content-Type", "text/xml");
-    const lig = (db.oficial.ligacoes || []).find((x) => x.id === req.params.id);
-    if (!lig) return res.send(`<Response><Say ${VOZ_TW}>Desculpe, houve um erro.</Say><Hangup/></Response>`);
-    const ia = (db.oficial.ias || []).find((x) => x.id === lig.iaId);
-    lig.status = "em_conversa"; salvar();
-    let fala = "Alô! Tudo bem?";
-    try { if (ia) { const r = await falaDaIA(lig, ia); fala = r.fala || fala; if (r.classe) lig.classificacao = r.classe; } } catch (e) { console.error("[ligacao] twiml:", e.message); }
-    lig.transcricao.push({ role: "ia", content: fala, ts: Date.now() }); salvar();
-    res.send(await gatherXml(baseUrlDe(req), lig.id, fala, ia && ia.voiceId));
-  });
-
-  // 3) recebe a fala do lead e responde (loop)
-  app.post("/api/oficial/ligacao/resposta/:id", async (req, res) => {
-    garantirLigacoes();
-    res.set("Content-Type", "text/xml");
-    const lig = (db.oficial.ligacoes || []).find((x) => x.id === req.params.id);
-    if (!lig) return res.send("<Response><Hangup/></Response>");
-    const ia = (db.oficial.ias || []).find((x) => x.id === lig.iaId);
-    const fala = String((req.body && req.body.SpeechResult) || "").trim();
-    const base = baseUrlDe(req);
-    if (fala) { lig.transcricao.push({ role: "lead", content: fala, ts: Date.now() }); lig._vazios = 0; }
-    else { lig._vazios = (lig._vazios || 0) + 1; }
-    if (lig._vazios >= 2) { lig.status = "sem_resposta"; salvar(); return res.send(`<Response>${await vozTag(base, "Parece que não consigo te ouvir bem. Vou encerrar e a gente se fala pelo WhatsApp. Até logo!", ia && ia.voiceId)}<Hangup/></Response>`); }
-    if (!fala) { salvar(); return res.send(`<Response>${await vozTag(base, "Ainda está aí?", ia && ia.voiceId)}<Gather input="speech" language="pt-BR" speechTimeout="auto" action="${base}/api/oficial/ligacao/resposta/${lig.id}" method="POST"></Gather><Redirect method="POST">${base}/api/oficial/ligacao/resposta/${lig.id}?vazio=1</Redirect></Response>`); }
-    let r;
-    try { r = await falaDaIA(lig, ia); } catch (e) { r = { fala: "Tive um probleminha na conexão. Um consultor vai te chamar no WhatsApp, tá? Obrigado!", classe: "callback" }; }
-    lig.transcricao.push({ role: "ia", content: r.fala, ts: Date.now() });
-    if (r.classe) lig.classificacao = r.classe;
-    salvar();
-    if (r.classe) { finalizarLigacao(lig, ia); return res.send(`<Response>${await vozTag(base, r.fala, ia && ia.voiceId)}<Hangup/></Response>`); }
-    res.send(await gatherXml(base, lig.id, r.fala, ia && ia.voiceId));
-  });
-
-  // 4) status final (Twilio avisa quando termina)
-  app.post("/api/oficial/ligacao/status/:id", (req, res) => {
-    garantirLigacoes();
-    const lig = (db.oficial.ligacoes || []).find((x) => x.id === req.params.id);
-    if (lig) {
-      const st = String((req.body && req.body.CallStatus) || "");
-      lig.duracao = parseInt((req.body && req.body.CallDuration) || "0") || 0;
-      if (["completed", "busy", "no-answer", "failed", "canceled"].includes(st)) {
-        if (st === "no-answer") lig.status = "nao_atendeu";
-        else if (st === "busy") lig.status = "ocupado";
-        else if (st === "failed" || st === "canceled") lig.status = st;
-        else if (lig.status !== "finalizada" && lig.status !== "sem_resposta") lig.status = "finalizada";
-      }
-      salvar();
-    }
-    res.sendStatus(200);
-  });
-
-  // 5) lista as ligações (histórico + transcrição)
-  app.get("/api/oficial/ligacoes", auth, gerenteOnly, (req, res) => {
-    garantirLigacoes();
-    res.json((db.oficial.ligacoes || []).slice(0, 100).map((l) => ({
-      id: l.id, telefone: l.telefone, nome: l.nome, status: l.status,
-      classificacao: l.classificacao, duracao: l.duracao || 0, criadoEm: l.criadoEm,
-      transcricao: l.transcricao || [], erro: l.erro || null,
-    })));
-  });
-
-  // medidor de custo estimado das ligações (duração × R$/min, ajustável)
-  app.get("/api/oficial/ligacao/custo", auth, gerenteOnly, (req, res) => {
-    garantirLigacoes();
-    const rate = db.oficial.custoPorMin != null ? db.oficial.custoPorMin : 3;
-    const agora = new Date();
-    const inicioHoje = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate()).getTime();
-    const inicioMes = new Date(agora.getFullYear(), agora.getMonth(), 1).getTime();
-    const calc = (desde) => {
-      const ligs = (db.oficial.ligacoes || []).filter((l) => l.criadoEm >= desde && (l.duracao || 0) > 0);
-      const seg = ligs.reduce((s, l) => s + (l.duracao || 0), 0);
-      const min = seg / 60;
-      return { ligacoes: ligs.length, minutos: Math.round(min * 10) / 10, custo: Math.round(min * rate * 100) / 100 };
-    };
-    res.json({ custoPorMin: rate, hoje: calc(inicioHoje), mes: calc(inicioMes), total: calc(0) });
-  });
-  app.post("/api/oficial/ligacao/custo", auth, gerenteOnly, (req, res) => {
-    const r = parseFloat((req.body || {}).custoPorMin);
-    if (!isNaN(r) && r >= 0) { db.oficial.custoPorMin = r; salvar(); }
-    res.json({ ok: true, custoPorMin: db.oficial.custoPorMin != null ? db.oficial.custoPorMin : 3 });
-  });
-
-
-  // pausar a IA em TODAS as conversas que já existem agora (de uma vez).
-  // Útil antes de um disparo novo: as conversas antigas ficam congeladas
-  // (a IA não responde mais nelas), mas as NOVAS conversas do disparo
-  // continuam com a IA respondendo normalmente.
-  app.post("/api/oficial/chats/pausar-todas-atuais", auth, gerenteOnly, (req, res) => {
-    let total = 0;
-    for (const chat of Object.values(db.waChats || {})) {
-      if (!chat || chat.canal !== "oficial") continue;
-      if (chat.iaPausada) continue; // já estava pausada, pula
-      chat.iaPausada = true;
-      total++;
-      if (!Array.isArray(chat.notas)) chat.notas = [];
-      chat.notas.push({
-        tipo: "ia_pausada",
-        texto: `${req.user.nome} pausou a IA em massa (antes de novo disparo)`,
-        ts: Date.now(), por: req.user.nome,
-      });
-      if (chat.notas.length > 100) chat.notas = chat.notas.slice(-100);
-    }
-    salvar();
-    res.json({ ok: true, pausadas: total });
-  });
-
-  // EXPORTAR a base de conhecimento de uma IA (backup do treinamento).
-  // Baixa um arquivo .json com toda a configuração da agente (persona,
-  // cursos, objeções, FAQ, playbook, escalação). Serve de backup e pra
-  // recriar a IA depois se precisar. Token via query pra funcionar no download.
-  app.get("/api/oficial/ias/:id/exportar", (req, res) => {
-    const t = String(req.query.token || (req.headers.authorization || "").replace("Bearer ", "")).trim();
-    const user = (db.users || []).find((u) => u.token && u.token === t);
-    if (!user || !user.ativo || user.role !== "gerente") {
-      return res.status(401).send("Não autorizado");
-    }
-    const ia = (db.oficial.ias || []).find((x) => x.id === req.params.id);
-    if (!ia) return res.status(404).send("IA não encontrada");
-    const exportData = {
-      _tipo: "base-conhecimento-instructiva",
-      _versao: 1,
-      _exportadoEm: new Date().toISOString(),
-      nome: ia.nome,
-      modo: ia.modo,
-      config: ia.config || {},
-    };
-    const nomeArq = "base-conhecimento-" + String(ia.nome || "ia").toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".json";
-    res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.setHeader("Content-Disposition", 'attachment; filename="' + nomeArq + '"');
-    res.send(JSON.stringify(exportData, null, 2));
-  });
-
-  // PREVIEW: testa a IA com a config atual (sem salvar, sem WhatsApp)
-  app.post("/api/oficial/ias/preview", auth, gerenteOnly, async (req, res) => {
-    const b = req.body || {};
-    const iaFake = {
-      nome: String(b.nome || "IA").trim() || "IA",
-      modo: b.modo === "qualifica" ? "qualifica" : "fecha",
-      config: sanitizaConfig(b.config),
-      conhecimento: sanitizaConhecimento(b.conhecimento),
-    };
-    const historico = Array.isArray(b.historico) ? b.historico.slice(-24) : [];
-    if (!historico.length) return res.status(400).json({ error: "Sem mensagens" });
-    try {
-      const system = montarSystemPrompt(iaFake, b.nomeLead || "");
-      let resposta = await chamarClaude(system, historico);
-      let passar = false;
-      if (resposta.includes("[PASSAR_HUMANO]")) { passar = true; resposta = resposta.replace(/\[PASSAR_HUMANO\]/g, "").trim(); }
-      res.json({ ok: true, resposta, passar });
-    } catch (e) {
-      res.status(500).json({ error: e.message });
-    }
-  });
-
-  // extrai texto de um arquivo enviado (base64): TXT/MD/CSV nativo, PDF via pdfjs, DOCX via mammoth
-  app.post("/api/oficial/ias/extrair", auth, gerenteOnly, async (req, res) => {
-    const b = req.body || {};
-    const nome = String(b.nome || "arquivo").trim();
-    const base64 = String(b.base64 || "");
-    if (!base64) return res.status(400).json({ error: "Arquivo vazio" });
-    const lower = nome.toLowerCase();
-    let buf;
-    try { buf = Buffer.from(base64, "base64"); }
-    catch (_) { return res.status(400).json({ error: "Arquivo inválido" }); }
-    if (buf.length > 6 * 1024 * 1024) return res.status(400).json({ error: "Arquivo passa de 6MB" });
-
-    try {
-      // TXT / MD / CSV
-      if (lower.endsWith(".txt") || lower.endsWith(".md") || lower.endsWith(".csv") || lower.endsWith(".text")) {
-        const texto = buf.toString("utf8").slice(0, 200000);
-        if (!texto.trim()) return res.status(422).json({ error: "Arquivo de texto vazio" });
-        return res.json({ ok: true, nome, texto, tipo: "texto" });
-      }
-
-      // PDF
-      if (lower.endsWith(".pdf")) {
-        const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-        const data = new Uint8Array(buf);
-        const doc = await pdfjs.getDocument({ data, useSystemFonts: true, isEvalSupported: false }).promise;
-        let texto = "";
-        const maxPag = Math.min(doc.numPages, 200);
-        for (let i = 1; i <= maxPag; i++) {
-          const page = await doc.getPage(i);
-          const content = await page.getTextContent();
-          texto += content.items.map((it) => it.str).join(" ") + "\n";
-          if (texto.length > 200000) break;
-        }
-        texto = texto.slice(0, 200000).trim();
-        if (!texto) return res.status(422).json({ error: "Não consegui ler texto desse PDF (pode ser um PDF de imagem/escaneado)." });
-        return res.json({ ok: true, nome, texto, tipo: "pdf" });
-      }
-
-      // DOC / DOCX
-      if (lower.endsWith(".docx") || lower.endsWith(".doc")) {
-        const { createRequire } = await import("module");
-        const require2 = createRequire(import.meta.url);
-        const mammoth = require2("mammoth");
-        const r = await mammoth.extractRawText({ buffer: buf });
-        const texto = String(r.value || "").slice(0, 200000).trim();
-        if (!texto) return res.status(422).json({ error: "Não consegui ler texto desse documento." });
-        return res.json({ ok: true, nome, texto, tipo: "docx" });
-      }
-
-      return res.status(415).json({ error: "Formato não suportado. Use PDF, DOC, DOCX, TXT, MD ou CSV." });
-    } catch (e) {
-      console.error("Erro extrair arquivo:", e.message);
-      return res.status(500).json({ error: "Não consegui processar o arquivo: " + e.message });
-    }
-  });
-
-  /* ================= BASE DE CONHECIMENTO (RAG) da IA =================
-     Anexa documentos (docx/pdf/txt), extrai o texto, quebra em pedaços,
-     gera embeddings e guarda num arquivo separado por IA. Na hora de responder,
-     a IA busca só os trechos mais relevantes daquela conversa. */
-  const KB_DIR = MEDIA_DIR ? path.join(MEDIA_DIR, "ia_kb") : null;
-  function kbPath(iaId) { return KB_DIR ? path.join(KB_DIR, "ia_" + iaId + ".json") : null; }
-  function kbLer(iaId) {
-    try { const p = kbPath(iaId); if (p && fs.existsSync(p)) return JSON.parse(fs.readFileSync(p, "utf8")); } catch (_) {}
-    return { chunks: [] };
-  }
-  function kbSalvar(iaId, kb) {
-    try {
-      if (!KB_DIR) return;
-      if (!fs.existsSync(KB_DIR)) fs.mkdirSync(KB_DIR, { recursive: true });
-      fs.writeFileSync(kbPath(iaId), JSON.stringify(kb));
-    } catch (e) { console.error("kbSalvar:", e.message); }
-  }
-  async function extrairTextoDoc(nome, buf) {
-    const lower = String(nome || "").toLowerCase();
-    if (lower.endsWith(".txt") || lower.endsWith(".md") || lower.endsWith(".csv") || lower.endsWith(".text")) {
-      return buf.toString("utf8");
-    }
-    if (lower.endsWith(".pdf")) {
-      const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-      const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), useSystemFonts: true, isEvalSupported: false }).promise;
-      let texto = ""; const maxPag = Math.min(doc.numPages, 400);
-      for (let i = 1; i <= maxPag; i++) { const page = await doc.getPage(i); const c = await page.getTextContent(); texto += c.items.map((it) => it.str).join(" ") + "\n"; }
-      return texto;
-    }
-    if (lower.endsWith(".docx") || lower.endsWith(".doc")) {
-      const { createRequire } = await import("module");
-      const mammoth = createRequire(import.meta.url)("mammoth");
-      const r = await mammoth.extractRawText({ buffer: buf });
-      return String(r.value || "");
-    }
-    throw new Error("Formato não suportado (use PDF, DOCX, TXT, MD ou CSV)");
-  }
-  function chunkTexto(texto, tam = 1600, over = 200) {
-    const limpo = String(texto).replace(/\r/g, "").replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim();
-    const chunks = []; let i = 0;
-    while (i < limpo.length) {
-      let fim = Math.min(i + tam, limpo.length);
-      if (fim < limpo.length) {
-        const janela = limpo.slice(i, fim);
-        const corte = Math.max(janela.lastIndexOf("\n"), janela.lastIndexOf(". "), janela.lastIndexOf("! "), janela.lastIndexOf("? "));
-        if (corte > tam * 0.5) fim = i + corte + 1;
-      }
-      const pedaco = limpo.slice(i, fim).trim();
-      if (pedaco.length > 30) chunks.push(pedaco);
-      const prox = fim - over;
-      i = prox > i ? prox : fim;
-    }
-    return chunks;
-  }
-  async function embeddar(textos) {
-    const key = process.env.OPENAI_API_KEY;
-    if (!key) throw new Error("OPENAI_API_KEY não configurada");
-    const out = [];
-    for (let i = 0; i < textos.length; i += 96) {
-      const lote = textos.slice(i, i + 96);
-      const r = await fetch("https://api.openai.com/v1/embeddings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
-        body: JSON.stringify({ model: "text-embedding-3-small", input: lote, dimensions: 512 }),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error((d.error && d.error.message) || ("Erro embeddings " + r.status));
-      (d.data || []).forEach((x) => out.push(x.embedding));
-    }
-    return out;
-  }
-  function cosseno(a, b) {
-    let dot = 0, na = 0, nb = 0;
-    const n = Math.min(a.length, b.length);
-    for (let i = 0; i < n; i++) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; }
-    return dot / (Math.sqrt(na) * Math.sqrt(nb) || 1);
-  }
-  // devolve os trechos mais relevantes da base pra conversa (string pronta pro prompt)
-  async function buscarConhecimento(ia, chat) {
-    try {
-      if (!ia || !ia.docs || !ia.docs.length) return "";
-      const kb = kbLer(ia.id);
-      if (!kb.chunks || !kb.chunks.length) return "";
-      const ultimas = (chat.mensagens || []).filter((m) => m.role === "them").slice(-3)
-        .map((m) => m.transcricao || m.content || "").join("\n").trim();
-      const consulta = (ultimas || (chat.mensagens || []).slice(-3).map((m) => m.content || "").join("\n")).trim();
-      if (!consulta) return "";
-      const [q] = await embeddar([consulta.slice(0, 2000)]);
-      const rank = kb.chunks.map((c) => ({ texto: c.texto, s: cosseno(q, c.emb) }))
-        .sort((a, b) => b.s - a.s).slice(0, 8);
-      return rank.map((r, i) => `[Trecho ${i + 1}]\n${r.texto}`).join("\n\n");
-    } catch (e) { console.error("buscarConhecimento:", e.message); return ""; }
-  }
-
-  // ---- anexa um documento à base de conhecimento da IA ----
-  app.post("/api/oficial/ias/:id/docs", auth, gerenteOnly, async (req, res) => {
-    const ia = (db.oficial.ias || []).find((x) => x.id === req.params.id);
-    if (!ia) return res.status(404).json({ error: "IA não encontrada" });
-    const b = req.body || {};
-    const nome = String(b.nome || "documento").trim();
-    const base64 = String(b.base64 || "");
-    if (!base64) return res.status(400).json({ error: "Arquivo vazio" });
-    let buf; try { buf = Buffer.from(base64, "base64"); } catch (_) { return res.status(400).json({ error: "Arquivo inválido" }); }
-    if (buf.length > 20 * 1024 * 1024) return res.status(400).json({ error: "Arquivo passa de 20MB" });
-    try {
-      const texto = await extrairTextoDoc(nome, buf);
-      if (!texto || texto.trim().length < 20) return res.status(422).json({ error: "Não consegui ler texto (pode ser PDF escaneado/imagem)." });
-      const pedacos = chunkTexto(texto);
-      if (!pedacos.length) return res.status(422).json({ error: "Documento sem conteúdo aproveitável." });
-      const embs = await embeddar(pedacos);
-      const docId = "doc_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-      const kb = kbLer(ia.id);
-      pedacos.forEach((t, i) => kb.chunks.push({ docId, texto: t, emb: embs[i] }));
-      kbSalvar(ia.id, kb);
-      if (!Array.isArray(ia.docs)) ia.docs = [];
-      const doc = { id: docId, nome, tamanho: buf.length, nChunks: pedacos.length, criadoEm: Date.now() };
-      ia.docs.push(doc);
-      salvar();
-      console.log(`[oficial] IA ${ia.nome}: doc "${nome}" indexado (${pedacos.length} trechos)`);
-      res.json({ ok: true, doc });
-    } catch (e) {
-      console.error("upload doc IA:", e.message);
-      res.status(500).json({ error: "Não consegui processar: " + e.message });
-    }
-  });
-  app.get("/api/oficial/ias/:id/docs", auth, gerenteOnly, (req, res) => {
-    const ia = (db.oficial.ias || []).find((x) => x.id === req.params.id);
-    if (!ia) return res.status(404).json({ error: "IA não encontrada" });
-    res.json({ docs: ia.docs || [], totalChunks: (ia.docs || []).reduce((s, d) => s + (d.nChunks || 0), 0) });
-  });
-  app.delete("/api/oficial/ias/:id/docs/:docId", auth, gerenteOnly, (req, res) => {
-    const ia = (db.oficial.ias || []).find((x) => x.id === req.params.id);
-    if (!ia) return res.status(404).json({ error: "IA não encontrada" });
-    const kb = kbLer(ia.id);
-    kb.chunks = (kb.chunks || []).filter((c) => c.docId !== req.params.docId);
-    kbSalvar(ia.id, kb);
-    ia.docs = (ia.docs || []).filter((d) => d.id !== req.params.docId);
-    salvar();
-    res.json({ ok: true });
-  });
-
-
-
-
-
   // dia no fuso do Brasil (-3), pra o limite virar à meia-noite daqui (não à meia-noite UTC)
   function diaBR(ts) {
     const d = new Date((ts || 0) - 3 * 3600000);
@@ -3920,10 +2884,11 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
       }
     }
 
-    // IA opcional pra essa campanha (só o gerente pode acoplar IA; vendedor dispara "puro")
-    const iaId = req.user.role === "gerente" ? String(b.iaId || "").trim() : "";
-    const iaCampanha = iaId ? (db.oficial.ias || []).find((x) => x.id === iaId && x.ativa) : null;
-    if (iaId && !iaCampanha) return res.status(400).json({ error: "IA selecionada não existe ou está pausada" });
+    // v3.1: "ia" = a Engenharia de Vendas conversa e qualifica (só gerente, com a Engenharia ligada)
+    if (b.destinoLeads === "ia" && (req.user.role !== "gerente" || !engenharia.ativa())) {
+      return res.status(400).json({ error: "Ligue a Engenharia de Vendas antes de disparar com a IA." });
+    }
+    const iaCampanha = null;
 
     const campanha = {
       id: proximoId("camp"),
@@ -3933,7 +2898,8 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
       criadoPorNome: req.user.nome,
       // pra onde vão os leads que responderem: "eu" (fica com quem disparou), "time" (distribui)
       // ou "vendedor" (fica com um vendedor escolhido — só o gerente pode)
-      destinoLeads: (b.destinoLeads === "time") ? "time"
+      destinoLeads: (b.destinoLeads === "ia" && req.user.role === "gerente") ? "ia"
+        : (b.destinoLeads === "time") ? "time"
         : (b.destinoLeads === "vendedor" && req.user.role === "gerente" && b.vendedorDestino && db.users.some((u) => u.id === b.vendedorDestino && (u.role === "vendedor" || u.role === "gerente") && u.ativo)) ? "vendedor"
         : "eu",
       vendedorDestino: (b.destinoLeads === "vendedor" && req.user.role === "gerente" && b.vendedorDestino && db.users.some((u) => u.id === b.vendedorDestino)) ? b.vendedorDestino : null,
@@ -3942,6 +2908,9 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
       idioma,
       iaId: iaCampanha ? iaCampanha.id : null,
       iaNome: iaCampanha ? iaCampanha.nome : null,
+      // v3.1: texto do disparo (a IA precisa saber o que a escola mandou) e ritmo do disparo com IA
+      textoDisparo: String(b.textoPreview || "").slice(0, 1500),
+      ritmoPorMin: b.destinoLeads === "ia" ? (Number(b.ritmoPorMin) || null) : null,
       enviados: 0,    // aceitos pela Meta (sent)
       entregues: 0,   // delivered (via webhook de status)
       lidos: 0,       // read (via webhook de status)
@@ -3996,6 +2965,9 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
       campanha.total = campanha.pendentes.length;
       console.log(`[oficial] ${campanha.nome}: ${antes - campanha.pendentes.length} pulados (já receberam)`);
     }
+    // v3.1: quem pediu pra SAIR nunca recebe; no disparo com IA também pula clientes e quem já está em atendimento
+    const pul = engenharia.filtrarContatos(campanha);
+    if (pul.saiu || pul.clientes || pul.emAtendimento) console.log(`[oficial] ${campanha.nome}: pulados ${JSON.stringify(pul)}`);
     salvar();
     // processa a fila salva (sobrevive a reinício -> dá pra retomar)
     processarFilaCampanha(campanha.id, numeroCfg);
@@ -4040,6 +3012,7 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
         continue;
       }
       const nome = (c.nome || "").trim() || telefone;
+      if (engenharia.estaFora(telefone)) { campanha.pendentes.shift(); campanha.pulados = { ...(campanha.pulados || {}), saiu: ((campanha.pulados || {}).saiu || 0) + 1 }; salvar(); continue; }
       try {
         // SÓ A IMAGEM: quem falou com a gente nas últimas 24h recebe a imagem pura (sem texto).
         // Os outros recebem o modelo com imagem (o WhatsApp exige modelo fora da janela).
@@ -4077,7 +3050,7 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
         // ou "time" (não carimba — rodízio quando o lead responder). A conversa cai
         // na caixa desse dono, mesmo que já tivesse outro dono antes.
         const donoDisparo = campanha.destinoLeads === "vendedor" ? campanha.vendedorDestino
-          : (campanha.destinoLeads !== "time" ? campanha.criadoPor : null);
+          : (campanha.destinoLeads !== "time" && campanha.destinoLeads !== "ia" ? campanha.criadoPor : null);
         const donoNome = campanha.destinoLeads === "vendedor" ? (campanha.vendedorDestinoNome || "") : (campanha.criadoPorNome || "");
         if (donoDisparo) {
           if (chat.vendedorId !== donoDisparo) {
@@ -4088,8 +3061,9 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
           // se o lead já conversou alguma vez, mantém visível (não vira "disparo sem resposta")
           if ((chat.mensagens || []).some((m) => m.role === "them")) chat.respondeu = true;
         }
-        chat.iaId = campanha.iaId || null;
+        chat.iaId = null;
         chat.iaPausada = false;
+        engenharia.marcarDisparo(chat, campanha); // v3.1: conversa da IA nova (sem dono até a IA passar)
         if (chat.respondeu === undefined) chat.respondeu = false;
         const ts = Date.now();
         // guarda o "comprovante" (wamid) na mensagem E no índice, senão o aviso de
@@ -4105,7 +3079,7 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
       }
       campanha.pendentes.shift(); // remove o que acabou de processar (enviado ou falho)
       salvar();
-      await new Promise((r) => setTimeout(r, 120)); // ritmo pra proteger o número
+      await new Promise((r) => setTimeout(r, engenharia.ritmoMs(campanha))); // ritmo pra proteger o número (disparo com IA: mais devagar)
     }
     campanha.status = "concluida";
     campanha._rodando = false;
@@ -4153,6 +3127,7 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
       const chat = acharOuCriarChat(numeroCfg.id, telefone, nome);
       if (!chat.vendedorId) { chat.vendedorId = req.user.id; chat.vendedorNome = req.user.nome; chat.atribuidoEm = Date.now(); }
       chat.iaPausada = true; // conversa iniciada por humano
+      engenharia.aoVendedorEnviar(chat, req.user);
       const ts = Date.now();
       chat.mensagens.push(msgDisparo(`[template] ${template}`, ts, mid, midia));
       if (mid) { if (!db.oficial.wamidChat) db.oficial.wamidChat = {}; db.oficial.wamidChat[mid] = chat.id; }
@@ -5017,10 +3992,15 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
     // mais recentes de todo mundo e só depois filtrava — e as conversas de quem não
     // disparou por último (ex.: Éder) sumiam do filtro.
     const fv = String(req.query.vendedorId || "");
-    if (fv === "ia" && req.user.role === "gerente") chats = chats.filter((c) => c.iaId && !c.iaPausada);
-    else if (fv === "sem" && req.user.role === "gerente") chats = chats.filter((c) => !c.vendedorId && !(c.iaId && !c.iaPausada));
-    else if (fv && fv !== "todos" && podeVerVend(req.user, fv)) {
-      chats = chats.filter((c) => c.vendedorId === fv);
+    // v3.1: aba "IA" = conversas que a Engenharia de Vendas está cuidando (fora da lista normal, pra não bagunçar)
+    const daIA = (c) => !!(c.eng && ESTADOS_IA.has(c.eng.estado));
+    if (fv === "ia" && req.user.role === "gerente") chats = chats.filter((c) => daIA(c) && c.eng.estado !== "aguardando");
+    else {
+      chats = chats.filter((c) => !daIA(c));
+      if (fv === "sem" && req.user.role === "gerente") chats = chats.filter((c) => !c.vendedorId);
+      else if (fv && fv !== "todos" && podeVerVend(req.user, fv)) {
+        chats = chats.filter((c) => c.vendedorId === fv);
+      }
     }
     // filtro por campanha (ex: ver só as conversas do disparo que EU fiz)
     if (req.query.campanhaId && req.query.campanhaId !== "todas") {
@@ -5064,8 +4044,9 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
           vendedorId: c.vendedorId || null,
           vendedorNome: v ? v.nome : "",
           numeroOficialId: c.numeroOficialId,
-          comIA: !!(c.iaId && !c.iaPausada),
-          iaPassou: !!(c.iaId && c.iaPausada && c.vendedorId),
+          comIA: !!(c.eng && (c.eng.estado === "qualificando" || c.eng.estado === "fila")),
+          iaPassou: !!(c.eng && c.eng.passadoEm && c.vendedorId),
+          eng: c.eng ? { estado: c.eng.estado, interesse: c.eng.nota ? c.eng.nota.interesse : "", prazoEm: c.eng.prazoEm || null, atendido: !!c.eng.primeiraRespostaVendedorEm, erro: c.eng.erro ? c.eng.erro.msg : "" } : null,
           ultima: ultima ? { role: ultima.role, content: String(ultima.content || "").slice(0, 80), ts: ultima.ts, tipo: ultima.tipo || undefined, status: ultima.role === "me" ? (ultima.status || undefined) : undefined } : null,
         };
       });
@@ -5170,10 +4151,6 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
     if (req.user.role !== "gerente" && !podeVerVend(req.user, chat.vendedorId)) {
       return res.status(403).json({ error: "Sem acesso a essa conversa" });
     }
-    // enquanto a IA está no comando, o VENDEDOR não vê (gestor acompanha)
-    if (req.user.role !== "gerente" && chat.iaId && !chat.iaPausada) {
-      return res.status(403).json({ error: "Conversa em atendimento automático" });
-    }
     // v2.5: só grava se tinha mensagem não lida (antes gravava a cada 6s, pra cada
     // pessoa com uma conversa aberta — era boa parte da lentidão)
     if (chat.naoLidas) { chat.naoLidas = 0; salvar(); }
@@ -5195,6 +4172,8 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
       temIA: !!chat.iaId,
       iaPausada: !!chat.iaPausada,
       iaUltimoErro: chat.iaUltimoErro || null,
+      // v3.1: nota da IA (fica fixada no topo da conversa pro vendedor)
+      eng: chat.eng ? { estado: chat.eng.estado, nota: chat.eng.nota || null, qualificacao: chat.eng.qualificacao || {}, prazoEm: chat.eng.prazoEm || null, passadoEm: chat.eng.passadoEm || null, atendido: !!chat.eng.primeiraRespostaVendedorEm, filaMotivo: chat.eng.filaMotivo || "", motivoPerda: chat.eng.motivoPerda || "", erro: chat.eng.erro || null, custoUSD: chat.eng.custoUSD || 0 } : null,
       mensagens: chat.mensagens || [],
       notas: chat.notas || [], // notas internas (transferências etc) — lead não vê
       ...(() => {
@@ -5218,10 +4197,6 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
     if (req.user.role !== "gerente" && !podeVerVend(req.user, chat.vendedorId)) {
       return res.status(403).json({ error: "Sem acesso a essa conversa" });
     }
-    // enquanto a IA está atendendo, ninguém digita — precisa pausar a IA antes
-    if (chat.iaId && !chat.iaPausada) {
-      return res.status(409).json({ error: "Pause a IA para assumir esta conversa." });
-    }
     const texto = String((req.body && req.body.texto) || "").trim();
     if (!texto) return res.status(400).json({ error: "Mensagem vazia" });
     const ehIG = chat.canal === "instagram";
@@ -5243,6 +4218,7 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
       chat.mensagens.push({ role: "me", content: texto, ts, wamid: wamid || null, status: "sent" });
       if (wamid && !ehIG) { if (!db.oficial.wamidChat) db.oficial.wamidChat = {}; db.oficial.wamidChat[wamid] = chat.id; }
       if (chat.iaId && !chat.iaPausada) chat.iaPausada = true; // humano assumiu -> IA pausa sozinha
+      engenharia.aoVendedorEnviar(chat, req.user);
       if (chat.mensagens.length > 300) chat.mensagens = chat.mensagens.slice(-300);
       chat.atualizadoEm = ts;
       salvar();
@@ -6012,25 +4988,11 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
       chat.respondeu = true;
     }
 
-    // ===== IA por campanha OU distribuição pro vendedor =====
-    // se a conversa ainda não tem IA, NÃO tem dono humano, e o NÚMERO tem uma IA padrão, atribui ela.
-    // IMPORTANTE: se a conversa já é de um vendedor (ex.: disparo "fica comigo"/atribuição manual),
-    // a IA padrão NÃO assume — senão a conversa sumiria da Caixa de entrada do vendedor. A IA padrão
-    // do número só entra em lead NOVO/sem dono.
-    // A IA padrão do número NUNCA assume conversa de disparo nem conversa que já
-    // tem dono — ela só entra em lead NOVO/sem dono que não veio de disparo.
-    // (Disparo é sempre do vendedor; a IA não pode roubar/esconder isso dele.)
-    if (!chat.iaId && !chat.vendedorId && !chat.origemDisparo && numeroCfg.iaId) {
-      const iaPadrao = (db.oficial.ias || []).find((x) => x.id === numeroCfg.iaId && x.ativa);
-      if (iaPadrao) { chat.iaId = numeroCfg.iaId; chat.iaPausada = false; }
-    }
-    const temIA = chat.iaId && !chat.iaPausada;
-    if (temIA) {
-      // responde de forma assíncrona (não trava o webhook; a Meta espera 200 rápido)
-      rodarIA(chat, numeroCfg);
-    } else if (!chat.vendedorId) {
-      atribuirLead(chat);
-    }
+    // ===== v3.1: Engenharia de Vendas OU distribuição pro vendedor =====
+    // A IA nova cuida das conversas que vieram de um disparo com a IA (e do SAIR).
+    // O resto segue a regra de sempre: sem dono -> dono do número / rodízio.
+    if (engenharia.aoReceber(chat, numeroCfg, msgObj)) return;
+    if (!chat.vendedorId) atribuirLead(chat);
   }
 
   async function processarWebhook(body, jaRepassado, reprocesso) {
@@ -7107,5 +6069,12 @@ export function instalarCanalOficial({ armazem, versaoConversa, app, getDb, save
     } catch (_) { _sincronizandoAtende = false; }
   }, 3 * 60 * 1000);
 
-  return { garantirEstrutura, reprocessarPendentes };
+  /* v3.1: Engenharia de Vendas (IA nova: qualifica, passa pro vendedor, prazo, fila, métricas) */
+  const engenharia = instalarEngenharia({
+    app, db, salvar, auth, gerenteOnly, acharNumero, enviarTextoOficial, enviarTemplate, mostrarDigitando,
+    vendedoresElegiveis, pesoDe, normalizaTelefone, etapasCRM, garantirCRM,
+    obterVendas: () => (obterVendas ? obterVendas() : (db.vendas || { lista: [], pessoas: [] })),
+  });
+
+  return { garantirEstrutura, reprocessarPendentes, textoIA: (...a) => engenharia.textoIA(...a) };
 }

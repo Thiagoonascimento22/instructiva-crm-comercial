@@ -150,6 +150,16 @@ export const api = {
   ofCampanhas: (de, ate) => req("GET", "/api/oficial/campanhas" + ((de || ate) ? ("?de=" + (de || 0) + "&ate=" + (ate || 0)) : "")),
   ofRecontar: () => req("POST", "/api/oficial/campanhas/recontar"),
   ofExcluirCampanha: (id, apagarConversas) => req("DELETE", "/api/oficial/campanhas/" + id + (apagarConversas ? "?conversas=1" : "")),
+  // v3.1: Engenharia de Vendas
+  engConfig: () => req("GET", "/api/eng/config"),
+  engSalvarConfig: (dados) => req("PUT", "/api/eng/config", dados),
+  engVendedores: () => req("GET", "/api/eng/vendedores"),
+  engSalvarVendedor: (id, dados) => req("PUT", "/api/eng/vendedores/" + encodeURIComponent(id), dados),
+  engMeusAvisos: () => req("GET", "/api/eng/meus-avisos"),
+  engAvisoLido: (id) => req("POST", "/api/eng/avisos/" + encodeURIComponent(id) + "/lido"),
+  engPipeline: (dias, campanhaId) => req("GET", "/api/eng/pipeline?dias=" + (dias || 30) + (campanhaId ? "&campanhaId=" + encodeURIComponent(campanhaId) : "")),
+  engMetricas: (dias, campanhaId) => req("GET", "/api/eng/metricas?dias=" + (dias || 30) + (campanhaId ? "&campanhaId=" + encodeURIComponent(campanhaId) : "")),
+  engSimular: (dados) => req("POST", "/api/eng/simular", dados),
   ofChats: (q, numeroId, campanhaId, vendedorId) =>
     req("GET", "/api/oficial/chats" + (() => {
       const p = [q ? "q=" + encodeURIComponent(q) : "", numeroId ? "numeroId=" + encodeURIComponent(numeroId) : "", campanhaId ? "campanhaId=" + encodeURIComponent(campanhaId) : "", vendedorId ? "vendedorId=" + encodeURIComponent(vendedorId) : ""].filter(Boolean);
@@ -192,24 +202,8 @@ export const api = {
   ofSalvarInstagram: (dados) => req("PUT", "/api/oficial/instagram", dados),
 
   // IAs do Canal Oficial (cérebro)
-  ofIAs: () => req("GET", "/api/oficial/ias"),
-  ofCriarIA: (dados) => req("POST", "/api/oficial/ias", dados),
-  ofDuplicarIA: (id, nome) => req("POST", "/api/oficial/ias/" + id + "/duplicar", { nome }),
   ofRetomarCampanha: (id) => req("POST", "/api/oficial/campanhas/" + id + "/retomar"),
   ofRedispararCampanha: (id) => req("POST", "/api/oficial/campanhas/" + id + "/redisparar"),
-  ofEditarIA: (id, dados) => req("PUT", "/api/oficial/ias/" + id, dados),
-  ofDocsIA: (id) => req("GET", "/api/oficial/ias/" + id + "/docs"),
-  ofUploadDocIA: (id, dados) => req("POST", "/api/oficial/ias/" + id + "/docs", dados),
-  ofDelDocIA: (id, docId) => req("DELETE", "/api/oficial/ias/" + id + "/docs/" + docId),
-  ofAtribuirIAChat: (chatId, iaId) => req("POST", "/api/oficial/chats/" + chatId + "/atribuir-ia", { iaId }),
-  ofLigacoes: () => req("GET", "/api/oficial/ligacoes"),
-  ofIniciarLigacao: (dados) => req("POST", "/api/oficial/ligacao/iniciar", dados),
-  ofCampLigacoes: () => req("GET", "/api/oficial/ligacao/campanhas"),
-  ofCampLigacaoCriar: (dados) => req("POST", "/api/oficial/ligacao/campanha", dados),
-  ofCampLigacaoPausar: (id) => req("POST", "/api/oficial/ligacao/campanha/" + id + "/pausar"),
-  ofCustoLigacoes: () => req("GET", "/api/oficial/ligacao/custo"),
-  ofSetCustoLigacoes: (custoPorMin) => req("POST", "/api/oficial/ligacao/custo", { custoPorMin }),
-  ofVozes: () => req("GET", "/api/oficial/vozes"),
   ofCRM: () => req("GET", "/api/oficial/crm"),
   ofCrmCriar: (dados) => req("POST", "/api/oficial/crm/lead", dados),
   ofCrmEditar: (id, dados) => req("PUT", "/api/oficial/crm/lead/" + id, dados),
@@ -271,15 +265,10 @@ export const api = {
   ofAnaliseIA: (vendedorId, de, ate) => req("POST", "/api/oficial/analise-ia", { vendedorId, de, ate }),
   ofRelatorioIA: (tipo, de, ate, vendedorId, vendedorIds) => req("POST", "/api/oficial/relatorio-ia", { tipo, de, ate, vendedorId, vendedorIds }),
   ofAutoavaliacoes: () => req("GET", "/api/oficial/autoavaliacoes"),
-  ofExcluirIA: (id) => req("DELETE", "/api/oficial/ias/" + id),
-  ofExtrairArquivo: (nome, base64) => req("POST", "/api/oficial/ias/extrair", { nome, base64 }),
-  ofPreviewIA: (dados) => req("POST", "/api/oficial/ias/preview", dados),
   ofIAGlobal: () => req("GET", "/api/oficial/ia-global"),
   ofSetIAGlobal: (ativa) => req("POST", "/api/oficial/ia-global", { ativa }),
-  ofPausarIAChat: (id, pausar) => req("POST", "/api/oficial/chats/" + encodeURIComponent(id) + "/ia", { pausar }),
   ofPausarTodasAtuais: () => req("POST", "/api/oficial/chats/pausar-todas-atuais"),
   // monta a URL de download da base de conhecimento (token vai na query)
-  ofUrlExportarIA: (id) => "/api/oficial/ias/" + encodeURIComponent(id) + "/exportar?token=" + encodeURIComponent(getToken()),
 
   // Monitoria
   horario: () => req("GET", "/api/horario"),
