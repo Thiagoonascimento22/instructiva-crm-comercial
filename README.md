@@ -37,6 +37,10 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
 - **IA (Clara)** (`server/engenharia.js`, `server/clara/*`, `server/ia/provedores.js`): treinamento,
   base de conhecimento e funil da Clara; prazo de resposta, redistribuição, fila fora do horário, SAIR,
   nota fixada na conversa, aviso no CRM e no WhatsApp pessoal (template de utilidade).
+- **IA só de qualificação** (Treinar a IA › SDR e vendedores): com "Só qualifica, não vende" a IA faz as perguntas
+  de qualificação uma por vez, não fala de preço e passa o lead; com "Passar sem avisar o cliente" nada é enviado
+  na passagem (o vendedor continua a conversa pelo mesmo número). Os dois vêm ligados; fora do horário ou sem
+  vendedor livre, ela manda só um "anotei, já continuamos" sem apresentar ninguém.
 - **Cérebro da IA** (Treinar a IA › Cérebro da IA): o cérebro de cada IA (salvo com o treinamento) e o das análises.
   Chaves: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (variável ou
   colada na tela). O OpenRouter dá acesso a DeepSeek, Grok, Qwen, Mistral, Llama etc. com uma chave só.

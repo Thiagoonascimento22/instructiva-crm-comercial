@@ -17,7 +17,7 @@
    ============================================================ */
 import { conversar, extrair, escrever, MODELOS, MODELO_PADRAO_CONVERSA, MODELO_PADRAO_LEITURA, ErroIA, infoModelo, listaModelos, registrarExtras, PROVEDORES, catalogoOpenRouter, testarModelo } from "./ia/provedores.js";
 // v3.2: o cérebro é o da Clara (treinamento, prompt, ferramentas, funil), ligado aos vendedores do CRM
-import { promptFixo, promptContexto, definicoesFerramentas, montarHistorico, limparResposta, dividirResposta, atrasoDigitacao, CONFIG_PADRAO, AGENTE_PADRAO, normalizarConfig, prepararEtapas } from "./clara/prompt.js";
+import { promptFixo, promptContexto, definicoesFerramentas, montarHistorico, limparResposta, dividirResposta, atrasoDigitacao, CONFIG_PADRAO, AGENTE_PADRAO, normalizarConfig, prepararEtapas, passagemSilenciosa } from "./clara/prompt.js";
 
 export const ESTADOS_IA = new Set(["aguardando", "qualificando", "fila", "sem_interesse", "saiu"]);
 const DIAS = ["0", "1", "2", "3", "4", "5", "6"];
@@ -114,7 +114,8 @@ export function instalarEngenharia(ctx) {
     // o padrão daqui: SDR ligado (qualifica e passa no primeiro sinal de interesse) e o GPT-6 Luna (o Claude está sem crédito)
     config.sdr = { ...(config.sdr || {}), ativo: true,
       criterio_quente: (config.sdr && config.sdr.criterio_quente) || "Qualquer sinal de interesse: respondeu com interesse, perguntou como funciona, preço, duração, certificado ou como se inscrever, contou que quer trabalhar na área ou montar assistência, ou pediu para falar com alguém.",
-      perguntas: (config.sdr && config.sdr.perguntas) || "Você já trabalha como técnico?\nJá tem assistência técnica?\nPretende ter a sua própria assistência?\nDe qual cidade você é?" };
+      perguntas: (config.sdr && config.sdr.perguntas) || "Você já trabalha como técnico?\nJá tem assistência técnica?\nPretende ter a sua própria assistência?\nDe qual cidade você é?",
+      so_qualifica: true, passagem_silenciosa: true };
     if (config.persona) config.persona = { ...config.persona, empresa: config.persona.empresa || unidadeNome() };
     return { buffer_segundos: 8, max_historico: 30, silencio_inicio: null, silencio_fim: null, instrucoes_extra: "", ...base,
       id: "ag_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), modelo: "gpt-6-luna", config, ativo: false, padrao: false, criado_em: agora, atualizado_em: agora, ...(extra || {}) };
@@ -478,21 +479,27 @@ export function instalarEngenharia(ctx) {
         const interesse = e.temperatura === "quente" || nome === "passar_para_vendedor" ? "alto" : e.temperatura === "frio" ? "baixo" : "medio";
         e.nota = { resumo: String(args.resumo || e.resumo || "").slice(0, 800), interesse, proximoPasso: String(args.motivo || "").slice(0, 400), respostas: { ...(e.campos || {}), ...(e.qualificacao || {}) }, em: Date.now(), modelo: estado.modelo };
         estado.passou = true;
-        if (simulacao) return `Lead passado para Ana. Escreva agora uma mensagem curta apresentando Ana como consultor(a) que vai continuar o atendimento.`;
+        const calado = !!estado.silencioso;
+        const semAviso = (pn) => { estado.calar = true; return `Lead passado${pn ? " para " + pn : ""}. NÃO escreva nenhuma mensagem para o contato: ${pn || "o vendedor"} continua a conversa daqui. Termine sem texto.`; };
+        const avisoCurto = "Não diga que vai passar para outra pessoa e não apresente ninguém. Escreva UMA mensagem bem curta e natural dizendo que anotou tudo e que continuam a conversa por aqui ";
+        if (simulacao) return calado ? semAviso("") : `Lead passado para Ana. Escreva agora uma mensagem curta apresentando Ana como consultor(a) que vai continuar o atendimento.`;
         e.interessadoEm = e.interessadoEm || Date.now();
         avancarPara(chat, "Em negociação", nome === "passar_para_vendedor" ? "lead quente" : "pediu atendimento humano");
         registrarAtividade(chat, { tipo: nome === "passar_para_vendedor" ? "qualificado" : "transferido", autor: "ia", descricao: (nome === "passar_para_vendedor" ? "Lead qualificado pela IA" : "A IA chamou alguém da equipe") + (args.motivo ? ": " + args.motivo : ""), dados: { resumo: args.resumo || "" } });
         if (!dentroHorario()) {
           e.estado = "fila"; e.filaMotivo = "fora do horário"; e.filaEm = Date.now();
+          if (calado) return `O time está fora do horário (${textoHorario()}). ${avisoCurto}no próximo horário de atendimento.`;
           return `O time está fora do horário (${textoHorario()}). Não apresente consultor. Diga numa mensagem curta que um consultor vai falar com ele aqui mesmo assim que o atendimento abrir.`;
         }
         const v = escolherVendedor([]);
         if (!v) {
           e.estado = "fila"; e.filaMotivo = "ninguém livre"; e.filaEm = Date.now();
+          if (calado) return "Nenhum vendedor livre agora; a equipe foi avisada. " + avisoCurto + "daqui a pouco.";
           return "Nenhum vendedor disponível agora; a equipe foi avisada. Diga ao contato que um consultor vai falar com ele em breve.";
         }
         atribuir(chat, v, "ia");
         const pn = primeiroNome(v.nome);
+        if (calado) return semAviso(pn);
         return `Lead passado para ${pn}. Escreva agora uma mensagem curta apresentando ${pn} como consultor(a) que vai continuar o atendimento.`;
       }
       return "Ferramenta desconhecida.";
@@ -539,7 +546,7 @@ export function instalarEngenharia(ctx) {
       mostrarDigitando(numeroCfg, chat.ultimaMsgLeadId).catch(() => {});
       const ultimoTexto = ult.m.transcricao || ult.m.content || "";
       const pedido = await montarPedido(chat, ag, ultimoTexto);
-      const estado = { passou: false, encerrou: false, modelo: ag.modelo, agenteId: ag.id, acoes: [], fontes: [...pedido.fontes] };
+      const estado = { passou: false, encerrou: false, modelo: ag.modelo, agenteId: ag.id, acoes: [], fontes: [...pedido.fontes], silencioso: passagemSilenciosa(ag.config) };
       const r = await conversar({
         modelo: ag.modelo, chaves: chaves(), maxRodadas: 6,
         sistemaFixo: pedido.sistemaFixo, sistemaContexto: pedido.sistemaContexto,
@@ -553,7 +560,7 @@ export function instalarEngenharia(ctx) {
       const nova = ultimaDoLead(chat);
       if (!estado.passou && nova && nova.m !== ult.m) { agendarResposta(chat, 1500); return; } // chegou mensagem nova: responde tudo junto
       const pn = primeiroNome((e.contato && e.contato.nome) || (chat.nome !== chat.numero ? chat.nome : ""));
-      const texto = r.texto ? limparResposta(r.texto, { primeiroNome: pn, contato: contatoDe(chat) }) : "";
+      const texto = r.texto && !estado.calar ? limparResposta(r.texto, { primeiroNome: pn, contato: contatoDe(chat) }) : "";
       if (r.recusa || !texto) {
         if (!estado.passou) { e.erro = { msg: "a IA não quis responder essa mensagem", em: Date.now() }; avisarGerentes(chat, "A IA não respondeu uma mensagem — veja a conversa"); }
       } else {
@@ -585,12 +592,12 @@ export function instalarEngenharia(ctx) {
     const hist = (mensagens || []).slice(-40).map((m) => ({ papel: m.papel === "assistant" || m.papel === "ia" ? "ia" : "lead", texto: String(m.texto || "") }));
     const ultimoLead = [...hist].reverse().find((m) => m.papel === "lead");
     const pedido = await montarPedido(chat, agSim, ultimoLead ? ultimoLead.texto : "");
-    const estado = { passou: false, encerrou: false, modelo: agSim.modelo, agenteId: agSim.id, acoes: [], fontes: [...pedido.fontes] };
+    const estado = { passou: false, encerrou: false, modelo: agSim.modelo, agenteId: agSim.id, acoes: [], fontes: [...pedido.fontes], silencioso: passagemSilenciosa(agSim.config) };
     const r = await conversar({ modelo: agSim.modelo, chaves: chaves(), maxRodadas: 6, sistemaFixo: pedido.sistemaFixo, sistemaContexto: pedido.sistemaContexto, mensagens: hist, ferramentas: pedido.ferramentas, executar: executor(chat, estado, true) });
     registrarUso(r.custoUSD, "resposta", r.modelo);
-    const texto = r.texto ? limparResposta(r.texto, { primeiroNome: "" }) : "";
+    const texto = r.texto && !estado.calar ? limparResposta(r.texto, { primeiroNome: "" }) : "";
     const partes = dividirResposta(texto, { quebrar: !(agSim.config && agSim.config.quebrar_mensagens === false) });
-    return { resposta: texto, partes: texto ? partes : [], acoes: estado.acoes, transferir: estado.transferir || null, tokens: { entrada: (r.uso.entrada || 0) + (r.uso.cacheLeitura || 0) + (r.uso.cacheEscrita || 0), saida: r.uso.saida || 0 }, fontes: estado.fontes, custo_usd: r.custoUSD, modelo: r.modelo };
+    return { resposta: texto, partes: texto ? partes : [], acoes: estado.acoes, transferir: estado.transferir || null, semAviso: !!estado.calar, tokens: { entrada: (r.uso.entrada || 0) + (r.uso.cacheLeitura || 0) + (r.uso.cacheEscrita || 0), saida: r.uso.saida || 0 }, fontes: estado.fontes, custo_usd: r.custoUSD, modelo: r.modelo };
   }
   function promptCompleto(ag) {
     const chat = { id: "exemplo", numero: "5545999999999", nome: "Maria", mensagens: [], eng: { estado: "qualificando" } };

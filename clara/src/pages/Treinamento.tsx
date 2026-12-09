@@ -47,7 +47,7 @@ const GRUPOS: { titulo: string; etapas: Etapa[] }[] = [
   ] },
   { titulo: 'Automação', etapas: [
     { id: 'sdr', nome: 'SDR e vendedores', icone: Users, resumo: 'Qualificar e passar', titulo: 'SDR: qualificar e passar para vendedores',
-      explicacao: 'A IA dá nota a cada lead (quente, morno ou frio) e passa os quentes para um vendedor da fila.' },
+      explicacao: 'A IA faz as perguntas de qualificação, dá nota a cada lead e passa os interessados para um vendedor da fila, que continua a conversa.' },
     { id: 'automacao', nome: 'Follow-up e áudio', icone: Repeat, resumo: 'Retomar e responder com voz', titulo: 'Follow-up e áudio',
       explicacao: 'Retomar sozinha quem parou de responder e responder áudio com áudio.' },
   ] },
@@ -383,19 +383,25 @@ export default function Treinamento({ ctx }: { ctx: Ctx }) {
             </Grupo>}
 
             {etapa === 'sdr' && <>
-              <Grupo titulo="Modo SDR" texto="A IA qualifica cada lead como quente, morno ou frio, com nota de 0 a 100 e um resumo. Os quentes vão para um vendedor da fila, que continua a conversa.">
+              <Grupo titulo="Modo SDR" texto="A IA faz o primeiro contato, qualifica cada lead (quente, morno ou frio, com nota de 0 a 100 e um resumo) e passa para um vendedor da fila, que continua a conversa.">
                 <Chave ligado={!!sel.config?.sdr?.ativo} mudar={x => mudar('config.sdr.ativo', x)} desabilitado={!admin} rotulo="A IA trabalha como SDR"
-                  descricao={sel.config?.sdr?.ativo ? 'Leads quentes vão para a equipe de vendas.' : 'Desligado: a IA não passa leads para vendedores.'} />
+                  descricao={sel.config?.sdr?.ativo ? 'Os leads qualificados vão para a equipe de vendas.' : 'Desligado: a IA não passa leads para vendedores.'} />
+                {!!sel.config?.sdr?.ativo && <>
+                  <Chave ligado={sel.config?.sdr?.so_qualifica !== false} mudar={x => mudar('config.sdr.so_qualifica', x)} desabilitado={!admin} rotulo="Só qualifica, não vende"
+                    descricao={sel.config?.sdr?.so_qualifica !== false ? 'A IA faz as perguntas e passa o lead. Preço, condições e matrícula ficam com o vendedor.' : 'Desligado: a IA também tira dúvidas de preço e tenta vender antes de passar.'} />
+                  <Chave ligado={sel.config?.sdr?.passagem_silenciosa !== false} mudar={x => mudar('config.sdr.passagem_silenciosa', x)} desabilitado={!admin} rotulo="Passar sem avisar o cliente"
+                    descricao={sel.config?.sdr?.passagem_silenciosa !== false ? 'O cliente não recebe "vou te passar para…": o vendedor só continua a conversa pelo mesmo número.' : 'Desligado: a IA manda uma mensagem apresentando o vendedor.'} />
+                </>}
               </Grupo>
-              <Grupo titulo="Lead quente" texto="O que faz a IA considerar o lead pronto para falar com um vendedor.">
-                {T('config.sdr.criterio_quente', 'O que é um lead quente', 'Ex.: quer começar este mês, tem como pagar à vista ou parcelado, ou pediu para falar com um consultor', 3, true)}
+              <Grupo titulo="Perguntas de qualificação" texto="O que a IA pergunta, uma por vez, antes de passar o lead.">
+                {T('config.sdr.perguntas', 'Perguntas de qualificação', 'Ex.: Você já trabalha como técnico? Já tem assistência? Pretende ter a sua? De qual cidade você é?', 4, true)}
               </Grupo>
-              <Grupo titulo="Perguntas de qualificação" texto="O que a IA precisa descobrir para dar a nota.">
-                {T('config.sdr.perguntas', 'Perguntas de qualificação', 'Ex.: Já trabalha com eletrônica? O que quer consertar? Quando quer começar? Prefere à vista ou parcelado?', 4, true)}
+              <Grupo titulo={sel.config?.sdr?.so_qualifica !== false ? 'Sinais de interesse' : 'Lead quente'} texto={sel.config?.sdr?.so_qualifica !== false ? 'Com as perguntas respondidas e um desses sinais, a IA passa o lead. Se a pessoa insistir em preço ou pedir para falar com alguém, passa na hora.' : 'O que faz a IA considerar o lead pronto para falar com um vendedor.'}>
+                {T('config.sdr.criterio_quente', sel.config?.sdr?.so_qualifica !== false ? 'Sinais de interesse' : 'O que é um lead quente', 'Ex.: respondeu com interesse, perguntou como funciona, contou que quer trabalhar na área ou montar assistência', 3, true)}
               </Grupo>
-              <Grupo titulo="Passagem para o vendedor" texto="Modelo da mensagem que apresenta o vendedor. A IA troca {vendedor} pelo primeiro nome de quem recebe.">
+              {sel.config?.sdr?.passagem_silenciosa === false && <Grupo titulo="Passagem para o vendedor" texto="Modelo da mensagem que apresenta o vendedor. A IA troca {vendedor} pelo primeiro nome de quem recebe.">
                 {I('config.sdr.mensagem_passagem', 'Como apresentar o vendedor', 'Ex.: Vou te passar para {vendedor}, nosso especialista, que vai cuidar da sua matrícula 😊', true)}
-              </Grupo>
+              </Grupo>}
               <Grupo titulo="Quem recebe os leads" texto="Os vendedores, o prazo de resposta e a forma de dividir os leads ficam em Equipe.">
                 <div><LinkCrm destino="equipe" className="btn-s">Abrir Equipe <ArrowRight size={14} /></LinkCrm></div>
               </Grupo>

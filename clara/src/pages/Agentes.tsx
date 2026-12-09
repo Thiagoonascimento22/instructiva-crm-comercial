@@ -422,7 +422,7 @@ export function Simulador({ agenteId, nomeIa, className = '', rascunho, fechar }
     try {
       const r = await api(`/api/agentes/${agenteId}/simular`, { corpo: { mensagens: novas.map(({ papel, texto }) => ({ papel, texto })), ...(rascunho ? { rascunho } : {}) } });
       // Em várias bolhas, como chega no WhatsApp (ferramentas e fontes ficam na última)
-      const partes: string[] = r.partes?.length ? r.partes : [r.resposta || '(sem resposta)'];
+      const partes: string[] = r.partes?.length ? r.partes : [r.resposta || (r.semAviso ? '(nada é enviado ao cliente: o vendedor assume a conversa daqui)' : '(sem resposta)')];
       setMsgs([...novas, ...partes.map((texto, i) => ({ papel: 'assistant' as const, texto, ...(i === partes.length - 1 ? { acoes: r.acoes, fontes: r.fontes } : {}) }))]);
     } catch (x: any) { setFalha(x.message || 'Erro desconhecido'); setMsgs(msgs); setTexto(texto); }
     finally { setPensando(false); }
@@ -431,6 +431,7 @@ export function Simulador({ agenteId, nomeIa, className = '', rascunho, fechar }
     buscar_conhecimento: `Buscou na base: "${a.entrada?.consulta}"`, mover_etapa: `Moveu para "${a.entrada?.etapa}"`,
     atualizar_contato: `Salvou no CRM: ${Object.entries({ ...a.entrada, ...(a.entrada?.campos || {}) }).filter(([k]) => k !== 'campos').map(([k, v]) => `${k}=${Array.isArray(v) ? v.join(',') : v}`).join(', ')}`,
     transferir_para_humano: `Transferiu para humano: ${a.entrada?.motivo}`, registrar_nota: `Nota: ${a.entrada?.texto}`,
+    passar_para_vendedor: `Passou para o vendedor: ${a.entrada?.motivo}`, qualificar_lead: `Qualificou: ${a.entrada?.temperatura} (${a.entrada?.nota})`,
   } as Record<string, string>)[a.ferramenta] || a.ferramenta;
   const rotuloIa = <div className="mb-1 flex items-center gap-1 text-[11px] text-apagado"><Bot size={11} />{nomeIa} · IA</div>;
 
