@@ -85,8 +85,26 @@
 .eng-pergunta > span { font-size: 12px; font-weight: 700; color: var(--brand); text-align: center; }
 .eng-linha3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
 .eng-check { display: flex; gap: 8px; align-items: flex-start; padding: 6px 18px; font-size: 13px; color: var(--muted); }
-.eng-horario { display: flex; flex-direction: column; gap: 6px; }
-.eng-dia { display: grid; grid-template-columns: 120px 1fr auto 1fr; gap: 8px; align-items: center; font-size: 13px; }
+.eng-horario { display: flex; flex-direction: column; gap: 6px; container-type: inline-size; }
+.eng-dia { display: grid; grid-template-columns: 110px minmax(90px, 1fr) minmax(200px, 2fr) minmax(90px, 1fr); gap: 8px; align-items: center; font-size: 13px; }
+.eng-dia-h { font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.eng-almoco { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 6px; align-items: center; }
+.eng-almoco span { color: var(--muted); font-size: 12px; }
+.eng-almoco .eng-almoco-lb { display: none; }
+.eng-dia .input { min-width: 0; padding-left: 8px; padding-right: 6px; }
+/* painel estreito (modal, celular): abre e fecha na 1ª linha, almoço embaixo */
+@container (max-width: 560px) {
+  .eng-dia { grid-template-columns: 92px 1fr 1fr; row-gap: 6px; }
+  .eng-dia > label { grid-row: span 2; align-self: start; padding-top: 9px; }
+  .eng-dia > input:nth-of-type(1) { grid-column: 2; grid-row: 1; }
+  .eng-dia > input:nth-of-type(2) { grid-column: 3; grid-row: 1; }
+  .eng-dia > .eng-almoco { grid-column: 2 / 4; grid-row: 2; }
+  .eng-almoco .eng-almoco-lb { display: inline; }
+  .eng-dia-h > span:nth-child(3) { display: none; }
+  .eng-dia-h { grid-template-columns: 92px 1fr 1fr; }
+  .eng-dia + .eng-dia:not(.eng-dia-h) { border-top: 1px solid var(--line); padding-top: 6px; }
+}
+.eng-dica { margin: 0 0 4px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
 .eng-dia.off { opacity: .55; }
 .eng-dia label { display: flex; gap: 6px; align-items: center; font-weight: 600; }
 .eng-explica { padding: 12px 18px 0; margin: 0; font-size: 13px; color: var(--muted); line-height: 1.55; }
@@ -148,7 +166,6 @@
   .eng-funil-l { grid-template-columns: 110px 1fr 50px 38px; font-size: 12px; }
   .eng-stats { grid-template-columns: repeat(2, 1fr); }
   .eng-chave { grid-template-columns: 1fr; }
-  .eng-dia { grid-template-columns: 100px 1fr auto 1fr; }
   .eng-vend { grid-template-columns: auto 1fr; }
   .eng-vend .input { grid-column: 1 / -1; }
 }

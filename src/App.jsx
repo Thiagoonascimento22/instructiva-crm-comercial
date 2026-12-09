@@ -2990,7 +2990,7 @@ function ModalDisparo({ isGer = true, numeros, showToast, onClose, onDone, prese
                 )}
                 <span style={{ fontSize: 12, color: "var(--muted)", marginTop: 5, display: "block" }}>
                   {destinoLeads === "ia"
-                    ? "Cada disparo começa uma conversa nova com a IA. Ela faz as perguntas e passa pro vendedor pelo mesmo número, com uma nota. Se a pessoa já tem um vendedor, volta pra ele; senão, vai pro vendedor da vez. Só ficam de fora quem pediu pra sair e quem já é aluno."
+                    ? "Cada disparo começa uma conversa nova com a IA. Ela faz as perguntas e passa pro vendedor pelo mesmo número, com uma nota. Se a pessoa já tem um vendedor, volta pra ele; senão, vai pro vendedor da vez. Só fica de fora quem pediu pra sair."
                     : destinoLeads === "eu"
                     ? "Todo mundo que responder esse disparo cai na SUA caixa de entrada e fica no seu nome."
                     : destinoLeads === "vendedor"
@@ -13750,14 +13750,21 @@ function EngRegras({ cfg, salvar, salvando, showToast }) {
         </div>
         <label className="eng-check"><input type="checkbox" checked={!!r.pularClientes} onChange={(e) => setR({ ...r, pularClientes: e.target.checked })} /> Não disparar com a IA pra quem já é cliente (tem venda lançada ou está como matriculado)</label>
         <div className="eng-campo">
-          <label>Horário do time (fora dele o interessado fica na fila e o prazo não corre)</label>
+          <label>Horário do time</label>
+          <p className="eng-dica">O vendedor tem o prazo acima pra responder, contando só dentro do horário. Se ele não responder, o lead vai pro próximo da vez. Se o lead chegar fora do horário, ou se o horário acabar antes do prazo (no almoço ou no fim do dia), o lead fica com o vendedor que recebeu.</p>
           <div className="eng-horario">
+            <div className="eng-dia eng-dia-h"><span /><span>Abre</span><span>Almoço (sai e volta)</span><span>Fecha</span></div>
             {["1", "2", "3", "4", "5", "6", "0"].map((d) => (
               <div key={d} className={"eng-dia" + (h[d].on ? "" : " off")}>
                 <label><input type="checkbox" checked={h[d].on} onChange={(e) => setH({ ...h, [d]: { ...h[d], on: e.target.checked } })} /> {DIAS_LB[d]}</label>
-                <input className="input" type="time" value={h[d].inicio} disabled={!h[d].on} onChange={(e) => setH({ ...h, [d]: { ...h[d], inicio: e.target.value } })} />
-                <span>às</span>
-                <input className="input" type="time" value={h[d].fim} disabled={!h[d].on} onChange={(e) => setH({ ...h, [d]: { ...h[d], fim: e.target.value } })} />
+                <input className="input" type="time" aria-label={DIAS_LB[d] + ": abre"} value={h[d].inicio} disabled={!h[d].on} onChange={(e) => setH({ ...h, [d]: { ...h[d], inicio: e.target.value } })} />
+                <div className="eng-almoco">
+                  <span className="eng-almoco-lb">Almoço</span>
+                  <input className="input" type="time" aria-label={DIAS_LB[d] + ": sai pro almoço"} value={h[d].almocoIni || ""} disabled={!h[d].on} onChange={(e) => setH({ ...h, [d]: { ...h[d], almocoIni: e.target.value } })} />
+                  <span>até</span>
+                  <input className="input" type="time" aria-label={DIAS_LB[d] + ": volta do almoço"} value={h[d].almocoFim || ""} disabled={!h[d].on} onChange={(e) => setH({ ...h, [d]: { ...h[d], almocoFim: e.target.value } })} />
+                </div>
+                <input className="input" type="time" aria-label={DIAS_LB[d] + ": fecha"} value={h[d].fim} disabled={!h[d].on} onChange={(e) => setH({ ...h, [d]: { ...h[d], fim: e.target.value } })} />
               </div>
             ))}
           </div>

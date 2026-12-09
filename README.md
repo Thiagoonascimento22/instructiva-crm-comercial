@@ -47,6 +47,12 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
 - **Telas da IA mais claras** (v3.4.2): no topo do Treinar a IA ficam os cartões de todas as IAs (qual está sendo treinada,
   qual é a principal, ligada/desligada com interruptor que vale na hora). No disparo, a escolha da IA aparece sempre, com
   as desligadas marcadas, e o botão só libera com uma IA ligada escolhida.
+- **Disparo com a IA sempre começa conversa nova** (v3.4.4): não pula quem já está com vendedor; reabre a conversa
+  encerrada e, na passagem, devolve o lead pro vendedor que já atendia a pessoa (se estiver no rodízio e com espaço).
+- **Prazo do vendedor e horário com almoço** (v3.4.5, Engenharia de Vendas › Regras): o vendedor tem 10 min pra responder,
+  contando só dentro do horário (padrão: seg a sex, 08:00–12:00 e 13:30–18:00); se não responder, vai pro próximo da vez.
+  Lead que chega fora do horário, ou prazo que bate no almoço/fim do dia, fica com o vendedor que recebeu. A IA agora
+  também fala com quem já é aluno (só fica de fora quem pediu pra sair). Os valores antigos ficam em `backupRegrasV345`.
 - **Cérebro da IA** (Treinar a IA › Cérebro da IA): o cérebro de cada IA (salvo com o treinamento) e o das análises.
   Chaves: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (variável ou
   colada na tela). O OpenRouter dá acesso a DeepSeek, Grok, Qwen, Mistral, Llama etc. com uma chave só.

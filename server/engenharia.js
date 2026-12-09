@@ -24,7 +24,7 @@ const DIAS = ["0", "1", "2", "3", "4", "5", "6"];
 
 function horarioPadrao() {
   const h = {};
-  for (const d of DIAS) h[d] = { on: d !== "0" && d !== "6", inicio: "08:00", fim: "18:00" };
+  for (const d of DIAS) h[d] = { on: d !== "0" && d !== "6", inicio: "08:00", fim: "18:00", almocoIni: "12:00", almocoFim: "13:30" };
   return h;
 }
 const CFG_PADRAO = () => ({
@@ -47,14 +47,14 @@ const CFG_PADRAO = () => ({
     extra: "",
   },
   mensagemForaHorario: "Perfeito! Nosso time de consultores atende de segunda a sexta, das 8h às 18h. Assim que abrir, um consultor vai te chamar aqui mesmo, combinado?",
-  prazoMin: 5,
+  prazoMin: 10,
   tentativas: 3,
   limiteAbertos: 40,
   esperaSeg: 8,
   horario: horarioPadrao(),
   aviso: { template: "", idioma: "pt_BR", numeroId: "" },
   ritmoPorMin: 40,
-  pularClientes: true,
+  pularClientes: false,
   pularEmAtendimentoDias: 30,
 });
 
@@ -97,6 +97,18 @@ export function instalarEngenharia(ctx) {
     if (!Array.isArray(c.avisos)) c.avisos = [];
     if (!c.rodada) c.rodada = null;
     if (!c.uso) c.uso = { usd: 0, respostas: 0, leituras: 0, porDia: {} };
+    // v3.4.5 (pedido do dono): prazo de 10 min, horário 08:00–12:00 e 13:30–18:00, a IA também fala com quem já é aluno.
+    // Roda uma vez só; os valores de antes ficam guardados em backupRegrasV345.
+    if (!c.regrasV345) {
+      c.backupRegrasV345 = { prazoMin: c.prazoMin, pularClientes: c.pularClientes, horario: JSON.parse(JSON.stringify(c.horario)), em: Date.now() };
+      c.prazoMin = 10; c.pularClientes = false;
+      for (const d of DIAS) {
+        const x = c.horario[d] || (c.horario[d] = { on: d !== "0" && d !== "6" });
+        if (x.on && d !== "0" && d !== "6") Object.assign(x, { inicio: "08:00", fim: "18:00" }); // sábado/domingo ligados mantêm o horário deles
+        x.inicio = x.inicio || "08:00"; x.fim = x.fim || "18:00"; x.almocoIni = "12:00"; x.almocoFim = "13:30";
+      }
+      c.regrasV345 = true;
+    }
     // v3.2: IAs (agentes da Clara) e colunas do funil da IA
     if (!Array.isArray(c.agentes) || !c.agentes.length) c.agentes = [novoAgente({ nome: "IA Vendas", padrao: true })];
     if (!c.agentes.some((a) => a.padrao)) c.agentes[0].padrao = true;
@@ -157,25 +169,43 @@ export function instalarEngenharia(ctx) {
 
   /* ---------------- horário do time ---------------- */
   function minutos(hhmm) { const [h, m] = String(hhmm || "0:0").split(":").map(Number); return (h || 0) * 60 + (m || 0); }
-  function dentroHorario(ts = Date.now()) {
-    const d = new Date(ts);
-    const dia = cfg().horario[String(d.getDay())];
-    if (!dia || !dia.on) return false;
-    const m = d.getHours() * 60 + d.getMinutes();
-    return m >= minutos(dia.inicio) && m < minutos(dia.fim);
+  const hhmm = (m) => String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0");
+  // faixas de atendimento do dia: [inicio, almoço] e [volta do almoço, fim] (sem almoço: uma faixa só)
+  function faixasDo(dia) {
+    if (!dia || !dia.on) return [];
+    const ini = minutos(dia.inicio), fim = minutos(dia.fim);
+    if (fim <= ini) return [];
+    const ai = /^\d{2}:\d{2}$/.test(dia.almocoIni || "") ? minutos(dia.almocoIni) : null;
+    const af = /^\d{2}:\d{2}$/.test(dia.almocoFim || "") ? minutos(dia.almocoFim) : null;
+    if (ai != null && af != null && ai > ini && af > ai && af < fim) return [[ini, ai], [af, fim]];
+    return [[ini, fim]];
   }
-  // soma N minutos de expediente (o prazo não corre fora do horário)
-  function somarExpediente(ts, min) {
-    let t = ts, restante = min * 60000, guarda = 0;
-    while (restante > 0 && guarda++ < 20000) {
-      if (dentroHorario(t)) { const passo = Math.min(restante, 60000); t += passo; restante -= passo; }
-      else t += 60000;
-    }
-    return t;
+  function faixaDe(ts) {
+    const d = new Date(ts), m = d.getHours() * 60 + d.getMinutes();
+    return faixasDo(cfg().horario[String(d.getDay())]).find(([a, b]) => m >= a && m < b) || null;
+  }
+  function dentroHorario(ts = Date.now()) { return !!faixaDe(ts); }
+  // até quando o vendedor tem pra responder antes do lead ir pro próximo.
+  // null = fica com ele: chegou fora do horário, ou o horário acaba (meio-dia / 18h) antes do prazo.
+  function prazoDoVendedor(ts) {
+    const f = faixaDe(ts);
+    if (!f) return null;
+    const d = new Date(ts);
+    const fimFaixa = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, f[1]).getTime();
+    const expira = ts + Math.max(1, Number(cfg().prazoMin) || 10) * 60000;
+    return expira <= fimFaixa ? expira : null;
   }
   function textoHorario() {
     const h = cfg().horario, nomes = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
-    return DIAS.filter((d) => h[d] && h[d].on).map((d) => `${nomes[d]} ${h[d].inicio}–${h[d].fim}`).join(", ") || "sem horário definido";
+    // junta os dias seguidos com o mesmo horário: "segunda a sexta 08:00–12:00 e 13:30–18:00"
+    const ordem = ["1", "2", "3", "4", "5", "6", "0"], grupos = [];
+    ordem.forEach((d, i) => {
+      const f = faixasDo(h[d]);
+      if (!f.length) return;
+      const t = f.map(([a, b]) => hhmm(a) + "–" + hhmm(b)).join(" e "), ult = grupos[grupos.length - 1];
+      if (ult && ult.t === t && ult.i === i - 1) { ult.fim = d; ult.i = i; } else grupos.push({ ini: d, fim: d, i, t });
+    });
+    return grupos.map((g) => (g.ini === g.fim ? nomes[g.ini] : nomes[g.ini] + " a " + nomes[g.fim]) + " " + g.t).join("; ") || "sem horário definido";
   }
 
   /* ---------------- quem recebe (rodízio com peso + horário + limite) ---------------- */
@@ -512,11 +542,7 @@ export function instalarEngenharia(ctx) {
         e.interessadoEm = e.interessadoEm || Date.now();
         avancarPara(chat, "Em negociação", nome === "passar_para_vendedor" ? "lead quente" : "pediu atendimento humano");
         registrarAtividade(chat, { tipo: nome === "passar_para_vendedor" ? "qualificado" : "transferido", autor: "ia", descricao: (nome === "passar_para_vendedor" ? "Lead qualificado pela IA" : "A IA chamou alguém da equipe") + (args.motivo ? ": " + args.motivo : ""), dados: { resumo: args.resumo || "" } });
-        if (!dentroHorario()) {
-          e.estado = "fila"; e.filaMotivo = "fora do horário"; e.filaEm = Date.now();
-          if (calado) return `O time está fora do horário (${textoHorario()}). ${avisoCurto}no próximo horário de atendimento.`;
-          return `O time está fora do horário (${textoHorario()}). Não apresente consultor. Diga numa mensagem curta que um consultor vai falar com ele aqui mesmo assim que o atendimento abrir.`;
-        }
+        const fora = !dentroHorario();
         const v = vendedorParaPassar(chat, []);
         if (!v) {
           e.estado = "fila"; e.filaMotivo = "ninguém livre"; e.filaEm = Date.now();
@@ -525,6 +551,9 @@ export function instalarEngenharia(ctx) {
         }
         atribuir(chat, v, "ia");
         const pn = primeiroNome(v.nome);
+        // fora do horário o lead já fica com o vendedor; a IA só avisa que continuam no próximo horário
+        if (fora && calado) return `Feito. O time está fora do horário agora (${textoHorario()}). ESCREVA AGORA, sem citar nomes: ${avisoCurto}no próximo horário de atendimento.`;
+        if (fora) return `Lead passado para ${pn}, mas o time está fora do horário (${textoHorario()}). Escreva uma mensagem curta apresentando ${pn} como consultor(a) que vai falar com ele aqui mesmo assim que o atendimento abrir.`;
         if (calado) return semAviso(pn);
         return `Lead passado para ${pn}. Escreva agora uma mensagem curta apresentando ${pn} como consultor(a) que vai continuar o atendimento.`;
       }
@@ -675,10 +704,10 @@ export function instalarEngenharia(ctx) {
     v.oficialLeadsRecebidos = (v.oficialLeadsRecebidos || 0) + 1;
     e.estado = "com_vendedor"; e.vendedorId = v.id; e.passadoEm = e.passadoEm || agora;
     if (!Array.isArray(e.tentativas)) e.tentativas = [];
-    const expira = somarExpediente(agora, Math.max(1, Number(cfg().prazoMin) || 5));
-    e.tentativas.push({ vendedorId: v.id, nome: v.nome, em: agora, expiraEm: expira, origem });
+    const expira = prazoDoVendedor(agora);
+    e.tentativas.push({ vendedorId: v.id, nome: v.nome, em: agora, expiraEm: expira, origem, ficaComEle: !expira });
     e.prazoEm = expira; e.primeiraRespostaVendedorEm = null;
-    registrarAtividade(chat, { tipo: "distribuido", autor: origem === "ia" ? "ia" : "sistema", descricao: (origem === "redistribuido" ? "Prazo estourado: passado para " : origem === "fila" ? "Saiu da fila e foi para " : "Passado para ") + v.nome, dados: { vendedor_id: v.id, anterior_id: anterior || null, resumo: e.nota ? e.nota.resumo : "" } });
+    registrarAtividade(chat, { tipo: "distribuido", autor: origem === "ia" ? "ia" : "sistema", descricao: (origem === "redistribuido" ? "Prazo estourado: passado para " : origem === "fila" ? "Saiu da fila e foi para " : "Passado para ") + v.nome + (expira ? "" : " (fora do horário do prazo: fica com ele)"), dados: { vendedor_id: v.id, anterior_id: anterior || null, resumo: e.nota ? e.nota.resumo : "" } });
     if (!Array.isArray(chat.notas)) chat.notas = [];
     chat.notas.push({ tipo: "ia_handoff", texto: (origem === "redistribuido" ? "Prazo estourado: passado para " : origem === "fila" ? "Saiu da fila e foi para " : "IA passou para ") + v.nome, ts: agora, por: cfg().nomeIA || "IA" });
     leadNoPipeline(chat, v, anterior);
@@ -790,7 +819,13 @@ export function instalarEngenharia(ctx) {
     for (const chat of Object.values(db.waChats)) {
       const e = chat && chat.eng;
       if (!e) continue;
-      if (e.estado === "com_vendedor" && e.prazoEm && !e.primeiraRespostaVendedorEm && agora > e.prazoEm && dentroHorario(agora)) {
+      if (e.estado === "com_vendedor" && e.prazoEm && !e.primeiraRespostaVendedorEm && agora > e.prazoEm && !dentroHorario(agora)) {
+        // o horário acabou (meio-dia / 18h) com o prazo correndo: o lead fica com o vendedor
+        e.prazoEm = null; e.ficouComVendedorEm = agora;
+        const t = e.tentativas[e.tentativas.length - 1];
+        if (t) t.ficaComEle = true;
+        mudou = true;
+      } else if (e.estado === "com_vendedor" && e.prazoEm && !e.primeiraRespostaVendedorEm && agora > e.prazoEm) {
         const t = e.tentativas[e.tentativas.length - 1];
         if (t) t.estourou = true;
         const tentados = e.tentativas.map((x) => x.vendedorId);
@@ -813,7 +848,7 @@ export function instalarEngenharia(ctx) {
         if (ult && agora - (ult.m.ts || 0) > 90000 && agora - (ult.m.ts || 0) < 20 * 3600000 && !(chat.mensagens || []).slice(ult.i + 1).some((m) => m.role === "me") && (!e.erro || agora - e.erro.em > 60000)) agendarResposta(chat, 0);
       }
     }
-    if (fila.length && dentroHorario(agora)) {
+    if (fila.length) {
       fila.sort((a, b) => (a.eng.filaEm || 0) - (b.eng.filaEm || 0));
       for (const chat of fila) {
         const v = vendedorParaPassar(chat, []);
@@ -857,7 +892,7 @@ export function instalarEngenharia(ctx) {
       if (Array.isArray(t.perguntas)) c.treinamento.perguntas = t.perguntas.map((p) => String(p || "").trim().slice(0, 200)).filter(Boolean).slice(0, 12);
     }
     if (typeof b.mensagemForaHorario === "string") c.mensagemForaHorario = b.mensagemForaHorario.slice(0, 600);
-    if (b.prazoMin !== undefined) c.prazoMin = num(b.prazoMin, 1, 240, 5);
+    if (b.prazoMin !== undefined) c.prazoMin = num(b.prazoMin, 1, 240, 10);
     if (b.tentativas !== undefined) c.tentativas = num(b.tentativas, 1, 10, 3);
     if (b.limiteAbertos !== undefined) c.limiteAbertos = num(b.limiteAbertos, 1, 9999, 40);
     if (b.esperaSeg !== undefined) c.esperaSeg = num(b.esperaSeg, 0, 60, 8);
@@ -866,7 +901,9 @@ export function instalarEngenharia(ctx) {
     if (b.pularEmAtendimentoDias !== undefined) c.pularEmAtendimentoDias = num(b.pularEmAtendimentoDias, 0, 365, 30);
     if (b.horario && typeof b.horario === "object") for (const d of DIAS) if (b.horario[d]) {
       const x = b.horario[d], hh = (s, pad) => (/^\d{2}:\d{2}$/.test(String(s)) ? String(s) : pad);
-      c.horario[d] = { on: !!x.on, inicio: hh(x.inicio, "08:00"), fim: hh(x.fim, "18:00") };
+      const al = (v, atual) => (v === "" ? "" : /^\d{2}:\d{2}$/.test(String(v)) ? String(v) : atual || "");
+      const ant = c.horario[d] || {};
+      c.horario[d] = { on: !!x.on, inicio: hh(x.inicio, "08:00"), fim: hh(x.fim, "18:00"), almocoIni: al(x.almocoIni, ant.almocoIni), almocoFim: al(x.almocoFim, ant.almocoFim) };
     }
     if (b.aviso && typeof b.aviso === "object") {
       if (typeof b.aviso.template === "string") c.aviso.template = b.aviso.template.trim().slice(0, 120);
@@ -1179,6 +1216,6 @@ Regras:
     // v3.2: usado pelas telas da Clara (server/clara/rotas.js)
     agentes, agentePorId, agentePadrao, novoAgente, normalizarConfig, agenteDe, etapasIA, etapaPorId, etapaDe, etapaEntradaIA,
     moverEtapa, registrarAtividade, contatoDe, simular, promptCompleto, analisar, atribuir, avisarVendedor, escolherVendedor,
-    marcarSaiu, chaveFone, vendasPorFone, vendaDoChat, dentroHorario, unidadeNome, chaves, kb, agendarResposta, iaDoChat,
+    marcarSaiu, chaveFone, vendasPorFone, vendaDoChat, dentroHorario, prazoDoVendedor, textoHorario, unidadeNome, chaves, kb, agendarResposta, iaDoChat,
   };
 }

@@ -295,7 +295,7 @@ QUANDO PASSAR PARA O VENDEDOR (chame passar_para_vendedor com um resumo completo
 - Na hora, se a pessoa insistir em preço, valores, pagamento ou matrícula, ou pedir para falar com alguém. Se ela perguntar preço logo no começo e você ainda não souber nada do perfil, faça antes UMA pergunta rápida (ex.: "Já te passo! Só pra eu te indicar o curso certo: você já trabalha na área?") e passe depois da resposta.
 - Se a pessoa disser claramente que não tem interesse, agradeça numa frase curta e não passe para o vendedor.
 ${calado
-    ? 'PASSAGEM SEM AVISO: depois de chamar passar_para_vendedor, não escreva nada para o contato. Não diga que vai passar, transferir ou chamar alguém e não apresente vendedor: o vendedor continua a conversa daqui. Não se apresente com nome próprio; fale em nome da escola. Se perguntarem se é robô ou atendimento automático, não negue.'
+    ? 'PASSAGEM SEM AVISO: depois de chamar passar_para_vendedor, não escreva nada para o contato (só escreva se o resultado da ferramenta pedir uma mensagem curta, como fora do horário de atendimento). Não diga que vai passar, transferir ou chamar alguém e não apresente vendedor: o vendedor continua a conversa daqui. Não se apresente com nome próprio; fale em nome da escola. Se perguntarem se é robô ou atendimento automático, não negue.'
     : `Depois de passar, escreva UMA mensagem curta apresentando o vendedor pelo primeiro nome${sdr.mensagem_passagem ? ` (modelo: "${sdr.mensagem_passagem}", trocando {vendedor} pelo primeiro nome real)` : ''}. Não continue a conversa depois disso.`}`);
   } else if (sdr.ativo) {
     linhas.push(`# SEU PAPEL: SDR (pré-vendas)
@@ -317,7 +317,7 @@ ${c.campos_coletar.map((f) => `- ${f.chave}: ${f.descricao}`).join('\n')}`);
   const esc = c.escalacao || {};
   linhas.push(`# QUANDO PASSAR PARA UM HUMANO
 ${(!qualifica && esc.quando) || 'Quando a pessoa pedir para falar com um humano, quando houver reclamação séria, problema de pagamento/reembolso, ou quando você não tiver a informação na base de conhecimento depois de buscar.'}
-${calado ? 'Nesses casos: chame a ferramenta transferir_para_humano e não escreva nada para o contato (a equipe continua a conversa daqui).' : `Nesses casos: escreva uma mensagem curta avisando${esc.mensagem ? ` (ex.: "${esc.mensagem}")` : ' que um especialista vai continuar o atendimento'} e chame a ferramenta transferir_para_humano.`}`);
+${calado ? 'Nesses casos: chame a ferramenta transferir_para_humano e não escreva nada para o contato (a equipe continua a conversa daqui), a não ser que o resultado da ferramenta peça uma mensagem curta.' : `Nesses casos: escreva uma mensagem curta avisando${esc.mensagem ? ` (ex.: "${esc.mensagem}")` : ' que um especialista vai continuar o atendimento'} e chame a ferramenta transferir_para_humano.`}`);
 
   if (etapas.length) {
     linhas.push(`# ETAPAS DO FUNIL (use a ferramenta mover_etapa)
@@ -445,7 +445,9 @@ export function definicoesFerramentas({ etapas = [], sdr = false } = {}) {
     },
     {
       nome: 'transferir_para_humano',
-      descricao: 'Pausa a IA nesta conversa e avisa a equipe para assumir. Use após escrever a mensagem avisando o contato.',
+      descricao: calado
+        ? 'Pausa a IA nesta conversa e passa para a equipe, que continua por este mesmo número. Depois NÃO escreva nada para o contato, a não ser que o resultado da ferramenta peça uma mensagem curta.'
+        : 'Pausa a IA nesta conversa e avisa a equipe para assumir. Use após escrever a mensagem avisando o contato.',
       parametros: {
         type: 'object',
         properties: {
@@ -484,7 +486,7 @@ export function definicoesFerramentas({ etapas = [], sdr = false } = {}) {
     }, {
       nome: 'passar_para_vendedor',
       descricao: calado
-        ? 'Passa o lead qualificado para um vendedor humano, que continua a conversa por este mesmo número. Depois NÃO escreva nada para o contato.'
+        ? 'Passa o lead qualificado para um vendedor humano, que continua a conversa por este mesmo número. Depois NÃO escreva nada para o contato, a não ser que o resultado da ferramenta peça uma mensagem curta.'
         : 'Passa o lead QUALIFICADO (quente, ou que pediu para comprar/falar com consultor) para um vendedor humano, que continua a conversa. Depois escreva uma mensagem curta apresentando o vendedor pelo primeiro nome.',
       parametros: {
         type: 'object',
