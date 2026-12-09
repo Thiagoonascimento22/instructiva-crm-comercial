@@ -11,7 +11,7 @@ import Cerebro from '../components/Cerebro';
 import PreencherComIA, { CAMPOS_ESCOLA } from '../components/PreencherComIA';
 import { api } from '../api';
 import { Modal, useToast, LinkCrm } from '../util';
-import { Pagina, Selo, Campo, Aviso, Vazio, Esqueleto } from '../ui';
+import { Pagina, Selo, Campo, Aviso, Vazio, Esqueleto, Interruptor } from '../ui';
 import { PLAYBOOK, partesModelo, validar, Grupo, Chave, ListaPares, FollowupEAudio, Simulador } from './Agentes';
 import { AbaConteudo, Produtos, Lacunas, Testar, ModalSite, ModalTexto, MenuAdicionar, type Opcao } from './Conhecimento';
 import type { Ctx } from '../App';
@@ -196,15 +196,29 @@ export default function Treinamento({ ctx }: { ctx: Ctx }) {
     if (alterado && !confirm('Esta IA tem alterações não salvas. Criar outra e descartar as alterações?')) return;
     setNovaIA(true);
   }
+  /** Liga/desliga NA HORA (não depende de salvar o treinamento) */
+  async function ligarIA(a: any, valor: boolean) {
+    if (!admin) return;
+    const texto = valor
+      ? `Ligar a IA "${a.nome}"?\n\nEla passa a conversar com quem responder aos disparos feitos com ela. As outras conversas não mudam.`
+      : `Desligar a IA "${a.nome}"?\n\nEla para de responder na hora. Quem escrever depois segue para o rodízio normal dos vendedores.`;
+    if (!confirm(texto)) return;
+    try {
+      const r = await api(`/api/agentes/${a.id}`, { metodo: 'PATCH', corpo: { ativo: valor } });
+      setAgentes(l => l.map(x => x.id === a.id ? { ...x, ativo: r.ativo } : x));
+      setSel((s: any) => s && s.id === a.id ? { ...s, ativo: r.ativo } : s);
+      toast({ titulo: r.ativo ? `${a.nome} está ligada` : `${a.nome} está desligada`, texto: r.ativo ? 'Agora ela aparece para escolher no disparo com a IA.' : undefined, tipo: 'ok' });
+    } catch (e: any) { toast({ titulo: 'Não deu para mudar', texto: e.message, tipo: 'erro' }); }
+  }
   async function tornarPadrao() {
-    if (alterado) return toast({ titulo: 'Salve o treinamento antes', texto: 'Depois torne esta IA a padrão.', tipo: 'info' });
-    if (!confirm(`Tornar "${sel.nome}" a IA padrão? Ela passa a atender os números sem IA escolhida e as conversas que não têm IA definida.`)) return;
-    try { await api(`/api/agentes/${sel.id}`, { metodo: 'PATCH', corpo: { padrao: true } }); await carregarAgentes(sel.id); toast({ titulo: `${sel.nome} agora é a IA padrão`, tipo: 'ok' }); }
-    catch (e: any) { toast({ titulo: 'Não deu para trocar a IA padrão', texto: e.message, tipo: 'erro' }); }
+    if (alterado) return toast({ titulo: 'Salve o treinamento antes', texto: 'Depois torne esta IA a principal.', tipo: 'info' });
+    if (!confirm(`Tornar "${sel.nome}" a IA principal? Ela vem marcada primeiro na hora de disparar com a IA.`)) return;
+    try { await api(`/api/agentes/${sel.id}`, { metodo: 'PATCH', corpo: { padrao: true } }); await carregarAgentes(sel.id); toast({ titulo: `${sel.nome} agora é a IA principal`, tipo: 'ok' }); }
+    catch (e: any) { toast({ titulo: 'Não deu para trocar a IA principal', texto: e.message, tipo: 'erro' }); }
   }
   async function excluirIA() {
     const padrao = agentes.find(a => a.padrao);
-    if (!confirm(`Excluir a IA "${sel.nome}"?\n\nAs conversas e os números dela passam para a IA padrão (${padrao?.nome || 'padrão'}). Os materiais que eram só dela são apagados. Não dá para desfazer.`)) return;
+    if (!confirm(`Excluir a IA "${sel.nome}"?\n\nAs conversas dela passam para a IA principal (${padrao?.nome || 'principal'}). Os materiais que eram só dela são apagados. Não dá para desfazer.`)) return;
     try { await api(`/api/agentes/${sel.id}`, { metodo: 'DELETE' }); await carregarAgentes(); toast({ titulo: 'IA excluída', tipo: 'ok' }); }
     catch (e: any) { toast({ titulo: 'Não deu para excluir', texto: e.message, tipo: 'erro' }); }
   }
@@ -236,12 +250,8 @@ export default function Treinamento({ ctx }: { ctx: Ctx }) {
   const notaEtapa = avaliacao.etapas[etapa];
   const temSugestoes = admin && !!SUGESTOES_DA_ETAPA[etapa]?.some(c => !preenchido(v(c)));
 
-  return <Pagina titulo="Treinar a IA" descricao={`${nomeIa} · ${nomeModelo}${agentes.length > 1 ? ` · ${sel.nome}` : ''}`}
+  return <Pagina titulo="Treinar a IA" descricao={`Treinando: ${sel.nome}${nomeIa && nomeIa !== sel.nome ? ` (com o cliente ela se chama ${nomeIa})` : ''} · cérebro ${nomeModelo}`}
     acoes={<>
-      {agentes.length > 1 && <select className="campo h-9 w-auto max-w-52 py-0" aria-label="Qual IA treinar" value={sel.id} onChange={e => trocarAgente(e.target.value)}>
-        {agentes.map(a => <option key={a.id} value={a.id}>{a.nome}{a.padrao ? ' (padrão)' : ''}{a.ativo ? '' : ' · desligada'}</option>)}</select>}
-      {admin && <button className="btn-s" onClick={abrirNovaIA} title="Criar outra IA, com treinamento próprio, que trabalha ao mesmo tempo que as outras"><Plus size={14} />Nova IA</button>}
-      {salvo.ativo ? <Selo tom="ok" ponto>IA ligada</Selo> : <Selo ponto>IA desligada</Selo>}
       {admin && <button className="btn-s" onClick={() => setPreencher(true)} title="Cole tudo o que tem sobre a escola e a IA organiza em cada parte"><Wand2 size={14} />Preencher com IA</button>}
       <button className="btn-g max-md:hidden" onClick={verPrompt}><Eye size={14} />Ver prompt</button>
       <button className="btn-s xl:hidden" onClick={() => setTestando(true)}><MessageSquare size={14} />Testar</button>
@@ -252,7 +262,9 @@ export default function Treinamento({ ctx }: { ctx: Ctx }) {
     </>}
     largura="cheia">
 
-    <div className="flex h-full min-h-0">
+    <div className="flex h-full min-h-0 flex-col">
+    <BarraIAs agentes={agentes} selId={sel.id} modelos={modelos} admin={admin} trocar={trocarAgente} ligar={ligarIA} nova={abrirNovaIA} />
+    <div className="flex min-h-0 flex-1">
       {/* Trilha do treinamento */}
       <nav aria-label="Etapas do treinamento" className="fino relative w-[276px] shrink-0 overflow-y-auto border-r border-linha bg-painel px-3.5 py-5 max-lg:hidden">
         <Nivel total={avaliacao.total} proxima={avaliacao.proxima} irPara={irPara} />
@@ -303,6 +315,10 @@ export default function Treinamento({ ctx }: { ctx: Ctx }) {
                 {I('config.persona.quem_e', 'Quem ela é', 'Ex.: consultora de matrículas, especialista em cursos de eletrônica')}
               </Grupo>
               <Grupo titulo="Objetivo da conversa" texto="Aonde a IA tenta levar cada conversa. As perguntas e o ritmo partem daqui.">
+                {sel.config?.sdr?.ativo && sel.config?.sdr?.so_qualifica !== false && <div className="rounded-lg border border-acento/25 bg-acento/[0.06] px-3 py-2.5 text-[12.5px] leading-relaxed text-suave">
+                  <b className="font-medium text-tinta">Esta IA está no modo “Só qualifica”.</b> Ela faz as perguntas e passa para o vendedor, sem vender, mesmo que o texto abaixo fale em vender.
+                  Para mudar, vá em <button type="button" className="font-medium text-acento hover:underline" onClick={() => irPara('sdr')}>SDR e vendedores</button>.
+                </div>}
                 {T('config.persona.objetivo', 'Objetivo da conversa', 'Ex.: entender o momento do aluno, tirar dúvidas e levar até a matrícula', 3, true)}
               </Grupo>
               <Grupo titulo="Esta IA no painel" texto="O nome interno só aparece aqui, para diferenciar as IAs. O cliente não vê.">
@@ -412,8 +428,9 @@ export default function Treinamento({ ctx }: { ctx: Ctx }) {
             {etapa === 'cerebro' && <Cerebro modelo={sel.modelo} mudarModelo={id => mudar('modelo', id)} admin={admin} nomeIa={nomeIa} totalIAs={agentes.length} />}
 
             {etapa === 'avancado' && <>
-              <Grupo titulo="Status da IA" texto="Desligada, a IA para de responder os clientes. Vale depois de salvar.">
-                <Chave ligado={!!sel.ativo} mudar={x => mudar('ativo', x)} desabilitado={!admin} rotulo="IA ativa" descricao={sel.ativo ? 'A IA responde as conversas.' : 'A IA não responde ninguém.'} />
+              <Grupo titulo="Ligada ou desligada" texto="Muda na hora, sem precisar salvar. Também dá para ligar e desligar no cartão da IA, lá no topo.">
+                <Chave ligado={!!salvo.ativo} mudar={x => ligarIA(salvo, x)} desabilitado={!admin} rotulo={salvo.ativo ? `${salvo.nome} está ligada` : `${salvo.nome} está desligada`}
+                  descricao={salvo.ativo ? 'Conversa com quem responder aos disparos feitos com ela.' : 'Não responde ninguém e não aparece para escolher no disparo.'} />
               </Grupo>
               <Grupo titulo="Cérebro da IA" texto="Qual inteligência ela usa agora fica no passo Cérebro da IA, com preço, teste e chaves.">
                 <div className="flex flex-wrap items-center gap-3"><span className="text-[13px]">Agora: <b className="font-semibold">{nomeModelo}</b></span><button className="btn-s" onClick={() => irPara('cerebro')}><Brain size={14} />Trocar o cérebro</button></div>
@@ -455,11 +472,12 @@ export default function Treinamento({ ctx }: { ctx: Ctx }) {
         fechar={testando ? () => setTestando(false) : undefined}
         className={testando ? 'max-xl:fixed max-xl:inset-y-0 max-xl:right-0 max-xl:z-50 max-xl:max-w-[420px] max-xl:shadow-flutua' : 'max-xl:hidden'} />
     </div>
+    </div>
 
     {admin && <PreencherComIA aberto={preencher} fechar={() => setPreencher(false)} agenteId={sel.id} valor={v} mudar={mudar} aoCriarCursos={() => { carregarResumo(); setVersaoCursos(x => x + 1); }} />}
     {admin && <ModalNovaIA aberto={novaIA} fechar={() => setNovaIA(false)} base={salvo}
       criada={a => { setNovaIA(false); carregarAgentes(a.id); irPara('identidade');
-        toast({ titulo: `${a.nome} criada`, texto: 'Ajuste o treinamento e escolha onde ela atende: um número, um disparo ou uma conversa.', tipo: 'ok' }); }} />}
+        toast({ titulo: `${a.nome} criada`, texto: 'Treine ela, ligue no cartão do topo e escolha ela na hora de disparar com a IA.', tipo: 'ok' }); }} />}
 
     <Modal aberto={prompt !== null} fechar={() => setPrompt(null)} titulo="Prompt que a IA recebe" largo>
       <p className="mb-3 text-xs text-apagado">Montado a partir do treinamento salvo, com as colunas do funil e os cursos.{alterado && ' As alterações ainda não salvas não aparecem aqui.'}</p>
@@ -564,6 +582,47 @@ function EtapaMateriais({ admin, resumo, aoMudar, irPara }: { admin: boolean; re
 }
 
 
+/** Todas as IAs à vista: qual está sendo treinada, qual está ligada, qual é a principal. Liga/desliga na hora. */
+function BarraIAs({ agentes, selId, modelos, admin, trocar, ligar, nova }: {
+  agentes: any[]; selId: string; modelos: any[]; admin: boolean; trocar: (id: string) => void; ligar: (a: any, v: boolean) => void; nova: () => void;
+}) {
+  const ligadas = agentes.filter(a => a.ativo).length;
+  return <div className="shrink-0 border-b border-linha bg-painel px-4 py-3 md:px-6">
+    <div className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+      <span className="text-[11px] font-semibold tracking-[0.08em] text-apagado uppercase">Suas IAs</span>
+      <span className="text-xs text-apagado">
+        {ligadas ? `${ligadas} ligada${ligadas > 1 ? 's' : ''}` : 'Nenhuma ligada'} · clique numa IA para treinar · ligada = conversa com quem responder aos disparos feitos com ela
+      </span>
+    </div>
+    <div className="fino flex gap-2 overflow-x-auto pb-1">
+      {agentes.map(a => {
+        const atual = a.id === selId;
+        const m = modelos.find(x => x.id === a.modelo);
+        const cerebro = m ? (m.nomeCurto || partesModelo(m.nome)[0]) : a.modelo;
+        return <div key={a.id} role="button" tabIndex={0} aria-pressed={atual} onClick={() => !atual && trocar(a.id)}
+          onKeyDown={e => { if ((e.key === 'Enter' || e.key === ' ') && !atual) { e.preventDefault(); trocar(a.id); } }}
+          className={`flex w-[272px] shrink-0 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 transition-colors ${atual ? 'border-acento bg-acento/[0.07] ring-1 ring-acento/30' : 'border-linha hover:border-linha-forte hover:bg-realce/40'}`}>
+          <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white ${a.ativo ? '' : 'opacity-40 grayscale'}`} style={{ background: 'var(--grad-marca)' }}><Bot size={17} /></span>
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-1.5 text-[13.5px] font-semibold">
+              <span className="truncate">{a.nome}</span>
+              {a.padrao && <span className="shrink-0 rounded bg-acento/12 px-1 text-[10px] font-semibold text-acento" title="Vem marcada primeiro no disparo">PRINCIPAL</span>}
+            </span>
+            <span className="block truncate text-[11.5px] text-apagado">{atual ? <span className="font-medium text-acento">Treinando agora</span> : 'Clique para treinar'}</span>
+            <span className="block truncate text-[11px] text-apagado">Cérebro: {cerebro}</span>
+          </span>
+          <span className="flex shrink-0 flex-col items-center gap-0.5" onClick={e => e.stopPropagation()}>
+            <Interruptor ligado={!!a.ativo} mudar={x => ligar(a, x)} desabilitado={!admin} />
+            <span className={`text-[10px] font-semibold ${a.ativo ? 'text-acento' : 'text-apagado'}`}>{a.ativo ? 'LIGADA' : 'DESLIGADA'}</span>
+          </span>
+        </div>;
+      })}
+      {admin && <button type="button" onClick={nova} title="Criar outra IA (uma por curso), com treinamento próprio"
+        className="flex shrink-0 items-center gap-2 rounded-xl border border-dashed border-linha-forte px-4 text-[13px] font-medium text-suave transition-colors hover:border-acento/50 hover:text-acento"><Plus size={15} />Nova IA</button>}
+    </div>
+  </div>;
+}
+
 /** Onde esta IA trabalha agora, e o que fazer para ela atender mais gente */
 function OndeAtende({ ia, total, admin, tornarPadrao, excluir, novaIA }: { ia: any; total: number; admin: boolean; tornarPadrao: () => void; excluir: () => void; novaIA: () => void }) {
   const uso = ia.uso || { numeros: [], campanhas: [], conversas: 0 };
@@ -571,7 +630,7 @@ function OndeAtende({ ia, total, admin, tornarPadrao, excluir, novaIA }: { ia: a
   return <div className="overflow-hidden rounded-xl border border-linha bg-painel">
     <div className="flex items-center gap-2 border-b border-linha px-4 py-2.5">
       <span className="min-w-0 flex-1 text-[13px] font-semibold">Onde ela atende</span>
-      {ia.padrao ? <Selo tom="ok" icone={Star}>IA padrão</Selo> : !ia.ativo ? <Selo>Desligada</Selo> : null}
+      {ia.padrao && <Selo tom="ok" icone={Star}>Principal</Selo>}{ia.ativo ? <Selo tom="ok" ponto>Ligada</Selo> : <Selo ponto>Desligada</Selo>}
     </div>
     <ul className="divide-y divide-linha">
       {uso.numeros.length > 0 && <Linha icone={Smartphone}>
@@ -585,12 +644,13 @@ function OndeAtende({ ia, total, admin, tornarPadrao, excluir, novaIA }: { ia: a
       </Linha>
     </ul>
     <div className="border-t border-linha bg-elevado/60 px-4 py-3 text-xs leading-relaxed text-suave">
-      {ia.padrao
-        ? <>É a IA padrão: atende os números sem IA escolhida e as conversas sem IA definida.{total === 1 && <> Para ter outra IA trabalhando ao mesmo tempo (outro produto, outra unidade, um disparo), {admin ? <button type="button" className="font-medium text-acento hover:underline" onClick={novaIA}>crie uma nova IA</button> : 'peça a um administrador para criar uma nova IA'}.</>}</>
-        : <>{nada && <span className="font-medium text-tinta">Ainda não atende ninguém. </span>}Para pôr esta IA para trabalhar, escolha ela em <LinkCrm destino="integracoes" className="font-medium text-acento hover:underline">Integrações</LinkCrm> (IA de um número), no disparo (passo “Quem atende quem responder?”) ou numa conversa (em “Quem atende”).</>}
+      {nada && <span className="font-medium text-tinta">Ainda não atende ninguém. </span>}
+      Para pôr esta IA para trabalhar: <b className="font-medium text-tinta">1.</b> ligue ela no cartão do topo; <b className="font-medium text-tinta">2.</b> no disparo, em “Quem responder, vai pra quem?”, escolha “A IA qualifica e passa pro vendedor” e esta IA.
+      {ia.padrao && <> Como é a <b className="font-medium text-tinta">principal</b>, ela já vem marcada no disparo.</>}
+      {total === 1 && <> Para ter uma IA por curso, {admin ? <button type="button" className="font-medium text-acento hover:underline" onClick={novaIA}>crie uma nova IA</button> : 'peça a um administrador para criar uma nova IA'}.</>}
     </div>
     {admin && !ia.padrao && <div className="flex flex-wrap gap-2 border-t border-linha px-4 py-3">
-      <button type="button" className="btn-s h-8 px-3 text-xs" onClick={tornarPadrao}><Star size={13} />Tornar padrão</button>
+      <button type="button" className="btn-s h-8 px-3 text-xs" onClick={tornarPadrao}><Star size={13} />Tornar principal</button>
       <button type="button" className="btn-g h-8 px-3 text-xs text-perigo" onClick={excluir}><Trash2 size={13} />Excluir esta IA</button>
     </div>}
   </div>;

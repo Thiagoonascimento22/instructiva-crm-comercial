@@ -2603,19 +2603,20 @@ function ModalDisparo({ isGer = true, numeros, showToast, onClose, onDone, prese
   const [enviando, setEnviando] = useState(false);
   const fileRef = useRef(null);
   // v3.1: Engenharia de Vendas ligada? (aí aparece a opção "a IA qualifica")
-  const [engAtiva, setEngAtiva] = useState(false);
-  useEffect(() => { if (isGer) api.engConfig().then((c) => setEngAtiva(!!(c && c.ativa))).catch(() => setEngAtiva(false)); }, [isGer]);
   // v3.4.1: uma IA por curso — escolhe qual IA atende esse disparo (só as ligadas)
-  const [iasAtivas, setIasAtivas] = useState([]);
+  const [ias, setIas] = useState([]);
   const [agenteDisparo, setAgenteDisparo] = useState("");
   useEffect(() => {
     if (!isGer) return;
     api.iaAgentes().then((l) => {
-      const at = (Array.isArray(l) ? l : []).filter((a) => a.ativo);
-      setIasAtivas(at);
+      const todas = Array.isArray(l) ? l : [];
+      setIas(todas);
+      const at = todas.filter((a) => a.ativo);
       setAgenteDisparo((v) => v || ((at.find((a) => a.padrao) || at[0] || {}).id || ""));
-    }).catch(() => setIasAtivas([]));
+    }).catch(() => setIas([]));
   }, [isGer]);
+  const iaEscolhida = ias.find((a) => a.id === agenteDisparo && a.ativo) || null;
+  const semIaLigada = !ias.some((a) => a.ativo);
 
   // todos os templates (inclusive os que a Meta ainda está aprovando) — pra mostrar o status da versão com imagem
   const [todosTpl, setTodosTpl] = useState([]);
@@ -2707,7 +2708,7 @@ function ModalDisparo({ isGer = true, numeros, showToast, onClose, onDone, prese
         pularRecebidos, agendarPara: agendarPara || undefined, destinoLeads,
         textoPreview: template && template.texto ? aplicarVariaveis(template.texto, variaveisDoContato(varsCfg, "")) : "",
         vendedorDestino: destinoLeads === "vendedor" ? (vendedorDestino || null) : null,
-        agenteId: destinoLeads === "ia" ? (agenteDisparo || undefined) : undefined,
+        agenteId: destinoLeads === "ia" && iaEscolhida ? iaEscolhida.id : undefined,
       });
       if (r.agendadoPara) showToast(`Disparo agendado para ${new Date(r.agendadoPara).toLocaleString("pt-BR")} · ${r.total} contato(s)`);
       else showToast(`Disparo iniciado para ${r.total} contato(s)!`);
@@ -2948,16 +2949,30 @@ function ModalDisparo({ isGer = true, numeros, showToast, onClose, onDone, prese
               <div className="dispm-campo">
                 <label>Quem responder, vai pra quem?</label>
                 <select className="input" value={destinoLeads} onChange={(e) => setDestinoLeads(e.target.value)}>
-                  {isGer && engAtiva && <option value="ia">🤖 A IA qualifica e passa pro vendedor</option>}
+                  {isGer && <option value="ia">🤖 A IA qualifica e passa pro vendedor</option>}
                   <option value="eu">Fica comigo (só eu atendo esses leads)</option>
                   {isGer && <option value="vendedor">Fica com um vendedor (escolher)</option>}
                   <option value="time">Distribuir pro time (rodízio de "Quem recebe os leads")</option>
                 </select>
-                {destinoLeads === "ia" && isGer && iasAtivas.length > 1 && (
-                  <select className="input" style={{ marginTop: 8 }} value={agenteDisparo} onChange={(e) => setAgenteDisparo(e.target.value)} title="Qual IA conversa com quem responder">
-                    {iasAtivas.map((a) => <option key={a.id} value={a.id}>🤖 {a.nome}{a.padrao ? " (principal)" : ""}</option>)}
-                  </select>
-                )}
+                {destinoLeads === "ia" && isGer && (semIaLigada ? (
+                  <div className="dispm-ia-aviso">
+                    <b>Nenhuma IA está ligada.</b> Vá em <b>Inteligência › Treinar a IA</b>, ligue a IA no cartão dela (no topo) e volte aqui.
+                  </div>
+                ) : (
+                  <div className="dispm-ia">
+                    <label>Qual IA conversa com quem responder?</label>
+                    <select className="input" value={iaEscolhida ? agenteDisparo : ""} onChange={(e) => setAgenteDisparo(e.target.value)}>
+                      {!iaEscolhida && <option value="">Escolha a IA…</option>}
+                      {ias.map((a) => <option key={a.id} value={a.id} disabled={!a.ativo}>{a.ativo ? "🟣" : "⚪"} {a.nome}{a.padrao ? " · principal" : ""}{a.ativo ? "" : " · desligada (ligue em Treinar a IA)"}</option>)}
+                    </select>
+                    {iaEscolhida && <span className="dispm-ia-info">
+                      <b>{iaEscolhida.nome}</b> está ligada{iaEscolhida.config && iaEscolhida.config.persona && iaEscolhida.config.persona.nome && iaEscolhida.config.persona.nome.trim() !== iaEscolhida.nome ? <> e se chama <b>{iaEscolhida.config.persona.nome.trim()}</b> com o cliente</> : null}.
+                      {iaEscolhida.config && iaEscolhida.config.sdr && iaEscolhida.config.sdr.ativo
+                        ? (iaEscolhida.config.sdr.so_qualifica !== false ? " Faz as perguntas, não fala de preço" : " Tira dúvidas e vende") + (iaEscolhida.config.sdr.passagem_silenciosa !== false ? " e passa pro vendedor sem avisar o cliente." : " e apresenta o vendedor quando passa.")
+                        : " Ela não passa leads pros vendedores (o modo SDR dela está desligado)."}
+                    </span>}
+                  </div>
+                ))}
                 {destinoLeads === "vendedor" && isGer && (
                   <select className="input" style={{ marginTop: 8 }} value={vendedorDestino} onChange={(e) => setVendedorDestino(e.target.value)}>
                     <option value="">Escolha o vendedor…</option>
@@ -3015,7 +3030,7 @@ function ModalDisparo({ isGer = true, numeros, showToast, onClose, onDone, prese
           {passo < 4 ? (
             <button className="dispm-next" disabled={!podeAvancar} onClick={() => setPasso(passo + 1)}>Continuar →</button>
           ) : (
-            <button className="dispm-next disparar" disabled={enviando} onClick={disparar}>
+            <button className="dispm-next disparar" disabled={enviando || (destinoLeads === "ia" && !iaEscolhida)} title={destinoLeads === "ia" && !iaEscolhida ? "Escolha uma IA ligada" : undefined} onClick={disparar}>
               {enviando ? <><span className="spin" /> {agendar ? "Agendando…" : "Disparando…"}</> : (agendar ? <>⏰ Agendar para {contatos.length}</> : <>🚀 Disparar para {contatos.length}</>)}
             </button>
           )}

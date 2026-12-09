@@ -4582,3 +4582,10 @@ select.input:disabled, .input:disabled { color: var(--muted); opacity: 1; -webki
   .panel-h { padding: 16px; }
   .btn { padding: 9px 13px; }
 }
+
+/* v3.4.2: disparo com a IA — qual IA atende, sempre à vista */
+.dispm-ia { margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+.dispm-ia label { margin-bottom: 6px; }
+.dispm-ia-info { display: block; margin-top: 8px; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.dispm-ia-info b { color: var(--text, inherit); font-weight: 650; }
+.dispm-ia-aviso { margin-top: 10px; padding: 12px 14px; border-radius: 12px; font-size: 13px; line-height: 1.5; border: 1px solid rgba(217, 119, 6, 0.35); background: rgba(217, 119, 6, 0.08); color: var(--text, inherit); }
