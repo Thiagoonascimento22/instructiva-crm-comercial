@@ -9,8 +9,8 @@
    - "Responsável" = vendedor do CRM; quem recebe = "Quem recebe os leads".
    A base de conhecimento e o catálogo ficam em server/clara/conhecimento.js.
    ============================================================ */
-import { MODELOS, extrair } from "../ia/provedores.js";
-import { MODELOS_TELA } from "./prompt.js";
+import { extrair, infoModelo, listaModelos, PROVEDORES } from "../ia/provedores.js";
+import { podeTela } from "../acessos.js";
 
 export function instalarRotasClara({ app, db, salvar, auth, gerenteOnly, podeVerVend, eng, kb, vendas, ESTADOS_IA }) {
   const iso = (t) => (t ? new Date(t).toISOString() : null);
@@ -18,6 +18,8 @@ export function instalarRotasClara({ app, db, salvar, auth, gerenteOnly, podeVer
   const usuario = (id) => (db.users || []).find((u) => u.id === id) || null;
   const erro = (res, status, msg) => res.status(status).json({ error: msg, mensagem: msg });
   const NA_IA = (c) => !!(c && c.eng && (c.canal === "oficial") && c.eng.estado !== "aguardando" && !c.encerrado);
+  // v3.3: vendedor só abre o funil da IA se o gerente liberou essa tela pra ele
+  app.use("/api/ia/pipeline", auth, (req, res, next) => (req.user.role === "vendedor" && !podeTela(db, req.user, "funilIA")) ? erro(res, 403, "O Pipeline da IA não está liberado pra você. Fale com o gerente.") : next());
 
   /* ---------------- quem está logado (formato da Clara) ---------------- */
   app.get("/api/ia/auth/me", auth, (req, res) => {
@@ -41,7 +43,16 @@ export function instalarRotasClara({ app, db, salvar, auth, gerenteOnly, podeVer
     return { numeros, campanhas, conversas };
   }
   const agentePublico = (a, comUso) => ({ ...a, temperatura: null, ...(comUso ? { uso: usoDe(a) } : {}) });
-  app.get("/api/ia/agentes/modelos", auth, (req, res) => res.json(MODELOS_TELA));
+  // v3.3: a lista vem do Cérebro da IA (GPT, Gemini, Claude e as outras pelo OpenRouter), avisando quando falta a chave
+  app.get("/api/ia/agentes/modelos", auth, (req, res) => {
+    const ch = eng.chaves();
+    const usd = (v) => Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+    res.json(listaModelos().filter((m) => !m.antigo).map((m) => ({
+      id: m.id, nomeCurto: m.nome, provedor: m.provedor, resumo: m.resumo,
+      nome: `${m.nome} · ${(PROVEDORES[m.provedor] || {}).nome || m.provedor} (${m.resumo}${ch[m.provedor] ? "" : " · falta a chave em Cérebro da IA"} — US$ ${usd(m.entrada)} entrada / US$ ${usd(m.saida)} saída por milhão de tokens)`,
+      preco: { entrada: m.entrada, saida: m.saida, moeda: "USD", por: "milhão de tokens" },
+    })));
+  });
   app.get("/api/ia/agentes/vozes/elevenlabs", auth, (req, res) => res.json([]));
   app.get("/api/ia/agentes", auth, (req, res) => {
     const lista = [...eng.agentes()].sort((a, b) => (b.padrao ? 1 : 0) - (a.padrao ? 1 : 0) || String(a.criado_em).localeCompare(String(b.criado_em)));
@@ -80,7 +91,7 @@ export function instalarRotasClara({ app, db, salvar, auth, gerenteOnly, podeVer
     const b = req.body || {};
     const inteiro = (v, min, max) => { const n = Number(v); return Number.isInteger(n) && n >= min && n <= max ? n : null; };
     if (typeof b.nome === "string") { const n = b.nome.trim().slice(0, 100); if (!n) return erro(res, 400, "Dê um nome para a IA"); a.nome = n; }
-    if (b.modelo !== undefined) { if (!MODELOS[b.modelo]) return erro(res, 400, "Modelo de IA desconhecido"); a.modelo = b.modelo; }
+    if (b.modelo !== undefined) { if (!infoModelo(b.modelo)) return erro(res, 400, "Modelo de IA desconhecido"); a.modelo = b.modelo; }
     if (b.config && typeof b.config === "object") a.config = eng.normalizarConfig(b.config);
     if (typeof b.instrucoes_extra === "string") a.instrucoes_extra = b.instrucoes_extra.slice(0, 20000);
     if (b.buffer_segundos !== undefined) { const n = inteiro(b.buffer_segundos, 0, 120); if (n == null) return erro(res, 400, "A espera para juntar mensagens vai de 0 a 120 segundos"); a.buffer_segundos = n; }

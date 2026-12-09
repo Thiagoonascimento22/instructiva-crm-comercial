@@ -11,6 +11,7 @@ import { instalarRecados } from "./recados.js";
 import { instalarAnaliseAtendimento } from "./atendimento.js";
 import { instalarAgenda } from "./agenda.js";
 import { criarArmazem } from "./armazem.js";
+import { podeTela } from "./acessos.js";
 
 // horário comercial / dias da semana são calculados no fuso de Brasília
 process.env.TZ = process.env.TZ || "America/Sao_Paulo";
@@ -53,7 +54,7 @@ app.use((req, res, next) => {
 // Versão do sistema — pra CONFIRMAR qual código está no ar (abra /api/versao no navegador).
 // Se aqui aparecer a versão nova mas o bug continuar, o problema é outro; se aparecer
 // uma versão antiga (ou 404), o deploy não subiu de verdade.
-const VERSAO_SISTEMA = "v3.2-clara-no-crm";
+const VERSAO_SISTEMA = "v3.3-cerebro-e-acessos";
 
 // v3.0: armazém em Postgres (liga por unidade com ARMAZENAMENTO=postgres + DATABASE_URL).
 // Sem a variável, tudo continua nos arquivos, exatamente como antes.
@@ -2539,6 +2540,7 @@ app.post("/api/ia/vendedor/:id", auth, async (req, res) => {
   if (!v) return res.status(404).json({ error: "Vendedor não encontrado" });
   if (req.user.role !== "gerente" && req.user.id !== v.id)
     return res.status(403).json({ error: "Sem acesso" });
+  if (req.user.role === "vendedor" && !podeTela(db, req.user, "analiseia")) return res.status(403).json({ error: "Essa tela não está liberada pra você. Fale com o gerente." });
   try {
     const desde = req.body && req.body.desde ? Number(req.body.desde) : 0;
     const ate = req.body && req.body.ate ? Number(req.body.ate) : Date.now();
@@ -2573,9 +2575,12 @@ Escreva em português brasileiro, tom direto e construtivo, sem ser ofensivo.`;
 // mesma regra de acesso usada no canal oficial: gerente sempre; vendedor só se o dono liberou
 const permiteVendVendas = (chave) => (req, res, next) => {
   if (req.user.role === "gerente") return next();
-  if (req.user.role === "vendedor" && ((db.oficial && db.oficial.acessoVend) || {})[chave] === true) return next();
+  if (req.user.role === "vendedor" && (chave === "vendas" ? podeTela(db, req.user, "vendas") : ((db.oficial && db.oficial.acessoVend) || {})[chave] === true)) return next();
   return res.status(403).json({ error: "Acesso restrito" });
 };
+// v3.3: tela que o gerente não liberou pra esse vendedor
+const telaVend = (tela) => (req, res, next) => (req.user && req.user.role === "vendedor" && !podeTela(db, req.user, tela))
+  ? res.status(403).json({ error: "Essa tela não está liberada pra você. Fale com o gerente." }) : next();
 const moduloVendas = instalarVendas({ app, getDb: () => db, saveDB, saveSoon, proximoId, auth, gerenteOnly, permiteVend: permiteVendVendas, dbPath: DB_PATH });
 
 /* Recados do time: mensagem do dono na primeira entrada do dia */
@@ -2584,6 +2589,7 @@ instalarRecados({ app, getDb: () => db, saveDB: saveSoon, auth, donoOnly });
 /* Análise de atendimento por IA (só o dono enxerga) */
 instalarAnaliseAtendimento({ app, getDb: () => db, saveDB: saveSoon, auth, donoOnly, textoIA: (...a) => canalOficial.textoIA(...a) });
 // v2.6: agenda com Google Agenda (compromissos, link do Meet, convite pro cliente)
+app.use(["/api/agenda/eventos", "/api/agenda/proximos", "/api/agenda/leads"], auth, telaVend("agenda"));
 instalarAgenda({ app, getDb: () => db, salvar: saveSoon, auth, donoOnly });
 
 instalarRotasBackup(app, auth, gerenteOnly);

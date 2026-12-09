@@ -164,6 +164,13 @@ export const api = {
   engAvisoLido: (id) => req("POST", "/api/eng/avisos/" + encodeURIComponent(id) + "/lido"),
   engPipeline: (dias, campanhaId) => req("GET", "/api/eng/pipeline?dias=" + (dias || 30) + (campanhaId ? "&campanhaId=" + encodeURIComponent(campanhaId) : "")),
   engMetricas: (dias, campanhaId) => req("GET", "/api/eng/metricas?dias=" + (dias || 30) + (campanhaId ? "&campanhaId=" + encodeURIComponent(campanhaId) : "")),
+  // v3.3: análise completa pela IA e Cérebro da IA
+  engRelatorio: (dados) => req("POST", "/api/eng/relatorio", dados),
+  engRelatorios: () => req("GET", "/api/eng/relatorios"),
+  engCerebro: () => req("GET", "/api/eng/cerebro"),
+  engSalvarCerebro: (dados) => req("PUT", "/api/eng/cerebro", dados),
+  engTestarModelo: (modelo) => req("POST", "/api/eng/cerebro/testar", { modelo }),
+  engCatalogo: (q) => req("GET", "/api/eng/cerebro/catalogo?q=" + encodeURIComponent(q || "")),
   engSimular: (dados) => req("POST", "/api/eng/simular", dados),
   ofChats: (q, numeroId, campanhaId, vendedorId) =>
     req("GET", "/api/oficial/chats" + (() => {
@@ -210,6 +217,7 @@ export const api = {
   ofRetomarCampanha: (id) => req("POST", "/api/oficial/campanhas/" + id + "/retomar"),
   ofRedispararCampanha: (id) => req("POST", "/api/oficial/campanhas/" + id + "/redisparar"),
   ofCRM: (p) => req("GET", "/api/oficial/crm" + qp(p)),
+  ofCRMDesde: (desde) => req("GET", "/api/oficial/crm" + qp() + "&desde=" + (Number(desde) || 0)), // v3.3: só o que mudou
   ofPipelines: () => req("GET", "/api/oficial/pipelines"),
   ofPipelineCriar: (nome) => req("POST", "/api/oficial/pipelines", { nome }),
   ofPipelineRenomear: (id, nome) => req("PUT", "/api/oficial/pipelines/" + encodeURIComponent(id), { nome }),
@@ -233,6 +241,11 @@ export const api = {
   },
   ofBaseRemover: (ids, excluir) => req("POST", "/api/oficial/base/remover", { ids, excluir }),
   ofAcessoVend: () => req("GET", "/api/oficial/acesso-vendedor"),
+  // v3.3: telas de cada vendedor
+  minhasTelas: () => req("GET", "/api/oficial/minhas-telas"),
+  telasVendedores: () => req("GET", "/api/oficial/telas-vendedores"),
+  salvarTelasVendedor: (id, telas) => req("PUT", "/api/oficial/telas-vendedores/" + id, { telas }),
+  salvarTelaTodos: (tela, valor) => req("PUT", "/api/oficial/telas-vendedores", { tela, valor }),
   ofSetAcessoVend: (acessoVend) => req("PUT", "/api/oficial/acesso-vendedor", { acessoVend }),
   ofReservaListas: () => req("GET", "/api/oficial/reserva"),
   ofReservaCriar: (dados) => req("POST", "/api/oficial/reserva", dados),

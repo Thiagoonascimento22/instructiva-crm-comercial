@@ -15,7 +15,7 @@
      com_vendedor→ passado pro vendedor
      sem_interesse | saiu (pediu pra sair)
    ============================================================ */
-import { conversar, extrair, escrever, MODELOS, MODELO_PADRAO_CONVERSA, MODELO_PADRAO_LEITURA, ErroIA } from "./ia/provedores.js";
+import { conversar, extrair, escrever, MODELOS, MODELO_PADRAO_CONVERSA, MODELO_PADRAO_LEITURA, ErroIA, infoModelo, listaModelos, registrarExtras, PROVEDORES, catalogoOpenRouter, testarModelo } from "./ia/provedores.js";
 // v3.2: o cérebro é o da Clara (treinamento, prompt, ferramentas, funil), ligado aos vendedores do CRM
 import { promptFixo, promptContexto, definicoesFerramentas, montarHistorico, limparResposta, dividirResposta, atrasoDigitacao, CONFIG_PADRAO, AGENTE_PADRAO, normalizarConfig, prepararEtapas } from "./clara/prompt.js";
 
@@ -31,7 +31,8 @@ const CFG_PADRAO = () => ({
   ativa: false,
   modeloConversa: MODELO_PADRAO_CONVERSA,
   modeloLeitura: MODELO_PADRAO_LEITURA,
-  chaves: { gemini: "", openai: "", claude: "" },
+  chaves: { gemini: "", openai: "", claude: "", openrouter: "" },
+  modelosExtras: [],
   nomeIA: "Ana",
   treinamento: {
     sobre: "A Escola Instructiva forma técnicos em manutenção de celulares e eletrônicos, com cursos práticos, certificado e suporte. Muita gente chega querendo aprender uma profissão, aumentar a renda ou montar a própria assistência técnica.",
@@ -101,8 +102,11 @@ export function instalarEngenharia(ctx) {
     if (!c.agentes.some((a) => a.padrao)) c.agentes[0].padrao = true;
     if (!Array.isArray(c.etapas) || !c.etapas.length) c.etapas = ETAPAS_PADRAO.map((e, i) => ({ id: "et_" + (i + 1) + "_" + Math.random().toString(36).slice(2, 6), ordem: i, ...e }));
     if (!Array.isArray(c.produtos)) c.produtos = [];
+    if (!Array.isArray(c.modelosExtras)) c.modelosExtras = [];
+    if (!extrasProntos) { extrasProntos = true; registrarExtras(c.modelosExtras); }
     return c;
   }
+  let extrasProntos = false;
   function novoAgente(extra) {
     const agora = new Date().toISOString();
     const base = JSON.parse(JSON.stringify(AGENTE_PADRAO || {}));
@@ -117,7 +121,7 @@ export function instalarEngenharia(ctx) {
   }
   function chaves() {
     const c = cfg().chaves || {};
-    return { claude: c.claude || process.env.ANTHROPIC_API_KEY || "", openai: c.openai || process.env.OPENAI_API_KEY || "", gemini: c.gemini || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "" };
+    return { claude: c.claude || process.env.ANTHROPIC_API_KEY || "", openai: c.openai || process.env.OPENAI_API_KEY || "", gemini: c.gemini || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "", openrouter: c.openrouter || process.env.OPENROUTER_API_KEY || "" };
   }
   // ligada = a IA padrão está ativa (o interruptor "IA ativa" do treinamento)
   const agentePadrao = () => cfg().agentes.find((a) => a.padrao) || cfg().agentes[0];
@@ -130,12 +134,21 @@ export function instalarEngenharia(ctx) {
     const base = process.env.CRM_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? "https://" + process.env.RAILWAY_PUBLIC_DOMAIN : "");
     return base ? base.replace(/\/+$/, "") + "/?chat=" + encodeURIComponent(chatId) : "";
   }
-  function registrarUso(usd, tipo) {
+  function registrarUso(usd, tipo, modelo) {
     const u = cfg().uso;
     const dia = new Date().toISOString().slice(0, 10);
     u.usd = +(u.usd + (usd || 0)).toFixed(6);
     if (tipo === "resposta") u.respostas++; else u.leituras++;
     u.porDia[dia] = +((u.porDia[dia] || 0) + (usd || 0)).toFixed(6);
+    // v3.3: gasto por modelo, por mês (tela Cérebro da IA)
+    if (modelo) {
+      const mes = dia.slice(0, 7);
+      if (!u.porModelo || typeof u.porModelo !== "object") u.porModelo = {};
+      const k = mes + "|" + modelo, x = u.porModelo[k] || { usd: 0, chamadas: 0 };
+      x.usd = +(x.usd + (usd || 0)).toFixed(6); x.chamadas++; u.porModelo[k] = x;
+      const ks = Object.keys(u.porModelo).sort();
+      while (ks.length > 80) delete u.porModelo[ks.shift()];
+    }
     const dias = Object.keys(u.porDia).sort();
     while (dias.length > 120) delete u.porDia[dias.shift()];
   }
@@ -534,7 +547,7 @@ export function instalarEngenharia(ctx) {
       });
       e.custoUSD = +((e.custoUSD || 0) + r.custoUSD).toFixed(6);
       e.respostasIA = (e.respostasIA || 0) + 1;
-      registrarUso(r.custoUSD, "resposta");
+      registrarUso(r.custoUSD, "resposta", r.modelo);
       e.erro = null; e.errosSeguidos = 0;
       if (Object.keys(e.qualificacao || {}).length || e.temperatura) e.qualificou = true;
       const nova = ultimaDoLead(chat);
@@ -574,7 +587,7 @@ export function instalarEngenharia(ctx) {
     const pedido = await montarPedido(chat, agSim, ultimoLead ? ultimoLead.texto : "");
     const estado = { passou: false, encerrou: false, modelo: agSim.modelo, agenteId: agSim.id, acoes: [], fontes: [...pedido.fontes] };
     const r = await conversar({ modelo: agSim.modelo, chaves: chaves(), maxRodadas: 6, sistemaFixo: pedido.sistemaFixo, sistemaContexto: pedido.sistemaContexto, mensagens: hist, ferramentas: pedido.ferramentas, executar: executor(chat, estado, true) });
-    registrarUso(r.custoUSD, "resposta");
+    registrarUso(r.custoUSD, "resposta", r.modelo);
     const texto = r.texto ? limparResposta(r.texto, { primeiroNome: "" }) : "";
     const partes = dividirResposta(texto, { quebrar: !(agSim.config && agSim.config.quebrar_mensagens === false) });
     return { resposta: texto, partes: texto ? partes : [], acoes: estado.acoes, transferir: estado.transferir || null, tokens: { entrada: (r.uso.entrada || 0) + (r.uso.cacheLeitura || 0) + (r.uso.cacheEscrita || 0), saida: r.uso.saida || 0 }, fontes: estado.fontes, custo_usd: r.custoUSD, modelo: r.modelo };
@@ -606,8 +619,8 @@ export function instalarEngenharia(ctx) {
     const ets = etapasIA();
     const linhas = (chat.mensagens || []).slice(-60).map((m) => (m.role === "them" ? "Lead: " : m.porIA ? "IA: " : "Equipe: ") + String(m.transcricao || m.content || "").slice(0, 700)).join("\n");
     const sistema = `Você lê conversas de vendas de uma escola pelo WhatsApp e diz em que coluna do funil o lead está.\nColunas (use o nome exato):\n${ets.map((e) => `- "${e.nome}" (${e.tipo}): ${e.criterio_ia || ""}`).join("\n")}\nNa dúvida entre duas, fique na anterior. Ganho e perdido só com evidência clara.`;
-    const r = await extrair({ modelo: (agenteDe(chat) || {}).modelo === "claude-sonnet-5-5" ? "claude-haiku-5-5" : cfg().modeloLeitura || MODELO_PADRAO_LEITURA, chaves: chaves(), sistema, texto: linhas, ferramenta: FERRAMENTA_ANALISE });
-    registrarUso(r.custoUSD, "leitura");
+    const r = await extrair({ modelo: cfg().modeloLeitura || MODELO_PADRAO_LEITURA, chaves: chaves(), sistema, texto: linhas, ferramenta: FERRAMENTA_ANALISE });
+    registrarUso(r.custoUSD, "leitura", r.modelo);
     if (!r.dados) return { erro: "a IA não conseguiu ler a conversa" };
     const e = chat.eng, d = r.dados;
     e.analise = { ...d, objecoes: Array.isArray(d.objecoes) ? d.objecoes.slice(0, 8) : [] };
@@ -785,14 +798,14 @@ export function instalarEngenharia(ctx) {
   function cfgPublica() {
     const c = cfg();
     const mask = (s) => (s ? "••••" + String(s).slice(-4) : "");
-    const env = { claude: !!process.env.ANTHROPIC_API_KEY, openai: !!process.env.OPENAI_API_KEY, gemini: !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY) };
+    const env = { claude: !!process.env.ANTHROPIC_API_KEY, openai: !!process.env.OPENAI_API_KEY, gemini: !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY), openrouter: !!process.env.OPENROUTER_API_KEY };
     return {
       ativa: ativa(), modeloConversa: c.modeloConversa, modeloLeitura: c.modeloLeitura,
-      chaves: { claude: mask(c.chaves.claude), openai: mask(c.chaves.openai), gemini: mask(c.chaves.gemini) }, chavesNoServidor: env,
+      chaves: { claude: mask(c.chaves.claude), openai: mask(c.chaves.openai), gemini: mask(c.chaves.gemini), openrouter: mask(c.chaves.openrouter) }, chavesNoServidor: env,
       nomeIA: c.nomeIA, treinamento: c.treinamento, mensagemForaHorario: c.mensagemForaHorario,
       prazoMin: c.prazoMin, tentativas: c.tentativas, limiteAbertos: c.limiteAbertos, esperaSeg: c.esperaSeg,
       horario: c.horario, aviso: c.aviso, ritmoPorMin: c.ritmoPorMin, pularClientes: c.pularClientes, pularEmAtendimentoDias: c.pularEmAtendimentoDias,
-      modelos: Object.entries(MODELOS).map(([id, m]) => ({ id, ...m })), uso: c.uso, dentroHorario: dentroHorario(), unidadeNome: unidadeNome(),
+      modelos: listaModelos(), uso: c.uso, dentroHorario: dentroHorario(), unidadeNome: unidadeNome(),
       saiu: Object.keys(c.optout).length,
     };
   }
@@ -801,9 +814,9 @@ export function instalarEngenharia(ctx) {
     const b = req.body || {}, c = cfg();
     const num = (v, min, max, pad) => { const n = Number(v); return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : pad; };
     if (b.ativa !== undefined) { const a = agentePadrao(); if (a) { a.ativo = !!b.ativa; a.atualizado_em = new Date().toISOString(); } }
-    if (b.modeloConversa && MODELOS[b.modeloConversa]) c.modeloConversa = b.modeloConversa;
-    if (b.modeloLeitura && MODELOS[b.modeloLeitura]) c.modeloLeitura = b.modeloLeitura;
-    if (b.chaves && typeof b.chaves === "object") for (const k of ["claude", "openai", "gemini"]) if (typeof b.chaves[k] === "string" && !b.chaves[k].startsWith("••••")) c.chaves[k] = b.chaves[k].trim().slice(0, 300);
+    if (b.modeloConversa && infoModelo(b.modeloConversa)) c.modeloConversa = b.modeloConversa;
+    if (b.modeloLeitura && infoModelo(b.modeloLeitura)) c.modeloLeitura = b.modeloLeitura;
+    if (b.chaves && typeof b.chaves === "object") for (const k of ["claude", "openai", "gemini", "openrouter"]) if (typeof b.chaves[k] === "string" && !b.chaves[k].startsWith("••••")) c.chaves[k] = b.chaves[k].trim().slice(0, 300);
     if (typeof b.nomeIA === "string") c.nomeIA = b.nomeIA.trim().slice(0, 40) || "Ana";
     if (b.treinamento && typeof b.treinamento === "object") {
       const t = b.treinamento;
@@ -885,10 +898,11 @@ export function instalarEngenharia(ctx) {
     const vs = (vendas.get(chaveFone(chat.numero)) || []).filter((v) => v.ts >= e.passadoEm - 3600000);
     return vs.length ? vs.reduce((a, v) => ({ valor: a.valor + v.valor, ts: Math.min(a.ts, v.ts), userId: a.userId || v.userId }), { valor: 0, ts: Infinity, userId: null }) : null;
   }
-  /* ---------------- métricas (Fase 3) ---------------- */
-  app.get("/api/eng/metricas", auth, gerenteOnly, (req, res) => {
-    const dias = Math.max(1, Math.min(365, Number(req.query.dias) || 30));
-    const camp = String(req.query.campanhaId || "");
+  /* ---------------- métricas (Fase 3 · v3.3 com séries, horários e objeções) ---------------- */
+  const usdBrl = () => Number(process.env.USD_BRL) || 5.5;
+  const horaBR = (ts) => new Date(ts - 3 * 3600000).getUTCHours(); // Brasília (sem horário de verão)
+  const diaBR = (ts) => new Date(ts - 3 * 3600000).toISOString().slice(0, 10);
+  function calcularMetricas(dias, camp) {
     const desde = Date.now() - dias * 86400000;
     const campanhas = (db.oficial.campanhas || []).filter((x) => x.destinoLeads === "ia" && (camp ? x.id === camp : (x.criadoEm || 0) >= desde));
     const funil = { disparados: 0, entregues: 0, responderam: 0, interessados: 0, passados: 0, atendidos: 0, leadRespondeu: 0, vendas: 0, faturamento: 0, semInteresse: 0, saiu: 0 };
@@ -897,16 +911,27 @@ export function instalarEngenharia(ctx) {
     const porVend = new Map();
     const pv = (id) => { if (!porVend.has(id)) porVend.set(id, { recebidos: 0, atendidos: 0, naoAtendeu: 0, tempos: [], leadResp: 0, leadSemResp: 0, vendas: 0, faturamento: 0, abertos: 0 }); return porVend.get(id); };
     const ia = { conversas: 0, qualificou: 0, passou: 0, custoUSD: 0, respostas: 0 };
-    const motivos = {};
+    const motivos = {}, temperatura = { quente: 0, morno: 0, frio: 0 }, porHora = Array(24).fill(0), etapas = {}, objecoes = {};
+    const porDia = {};
+    const dd = (ts) => { const k = diaBR(ts); if (!porDia[k]) porDia[k] = { responderam: 0, interessados: 0, passados: 0, vendas: 0 }; return porDia[k]; };
+    const porCamp = new Map();
     for (const chat of Object.values(db.waChats || {})) {
       const e = chat && chat.eng;
       if (!e) continue;
       if (camp ? e.campanhaId !== camp : (e.disparadoEm || e.respondeuEm || 0) < desde) continue;
-      if (e.respondeuEm) { funil.responderam++; ia.conversas++; }
+      if (e.campanhaId) { const pc = porCamp.get(e.campanhaId) || { responderam: 0, interessados: 0, passados: 0, vendas: 0 }; porCamp.set(e.campanhaId, pc); if (e.respondeuEm) pc.responderam++; if (e.interessadoEm) pc.interessados++; if (e.passadoEm) pc.passados++; }
+      if (e.respondeuEm) { funil.responderam++; ia.conversas++; porHora[horaBR(e.respondeuEm)]++; if (e.respondeuEm >= desde) dd(e.respondeuEm).responderam++; }
       ia.custoUSD += e.custoUSD || 0; ia.respostas += e.respostasIA || 0;
       if (Object.keys(e.qualificacao || {}).length) ia.qualificou++;
-      if (e.interessadoEm) funil.interessados++;
-      const etp = etapaPorId(e.etapaId);
+      if (e.interessadoEm) { funil.interessados++; if (e.interessadoEm >= desde) dd(e.interessadoEm).interessados++; }
+      if (temperatura[e.temperatura] !== undefined) temperatura[e.temperatura]++;
+      const etp = etapaDe(chat);
+      if (etp && e.estado !== "aguardando") etapas[etp.id] = (etapas[etp.id] || 0) + 1;
+      for (const o of ((e.analise && e.analise.objecoes) || [])) {
+        const k = String((o && o.categoria) || "outra").toLowerCase().trim().slice(0, 40) || "outra";
+        const x = objecoes[k] || (objecoes[k] = { n: 0, exemplos: [] });
+        x.n++; if (x.exemplos.length < 3 && o.texto) x.exemplos.push(String(o.texto).slice(0, 140));
+      }
       if (e.estado === "sem_interesse" || (etp && etp.tipo === "perdido" && e.estado !== "saiu")) { funil.semInteresse++; motivos[e.motivoPerda || "outro"] = (motivos[e.motivoPerda || "outro"] || 0) + 1; }
       if (e.estado === "saiu") funil.saiu++;
       for (const t of e.tentativas || []) {
@@ -917,13 +942,18 @@ export function instalarEngenharia(ctx) {
       }
       if (e.passadoEm) {
         funil.passados++; ia.passou++;
+        if (e.passadoEm >= desde) dd(e.passadoEm).passados++;
         if (e.primeiraRespostaVendedorEm) funil.atendidos++;
         if (e.leadRespondeuVendedorEm) funil.leadRespondeu++;
         const dono = chat.vendedorId;
         const s = dono ? pv(dono) : null;
         if (s && e.primeiraRespostaVendedorEm) { if (e.leadRespondeuVendedorEm) s.leadResp++; else s.leadSemResp++; }
         const venda = vendaDoChat(chat, vendas);
-        if (venda) { funil.vendas++; funil.faturamento += venda.valor; const sv = pv(venda.userId || dono); sv.vendas++; sv.faturamento += venda.valor; }
+        if (venda) {
+          funil.vendas++; funil.faturamento += venda.valor; const sv = pv(venda.userId || dono); sv.vendas++; sv.faturamento += venda.valor;
+          if (venda.ts >= desde && venda.ts !== Infinity) dd(venda.ts).vendas++;
+          if (e.campanhaId && porCamp.get(e.campanhaId)) porCamp.get(e.campanhaId).vendas++;
+        }
         else if (s && e.estado === "com_vendedor" && !chat.encerrado) s.abertos++;
       }
     }
@@ -933,19 +963,181 @@ export function instalarEngenharia(ctx) {
       const tm = s.tempos.length ? s.tempos.reduce((a, b) => a + b, 0) / s.tempos.length : null;
       return { id, nome: u.nome || "—", foto: u.foto || "", recebidos: s.recebidos, atendidos: s.atendidos, naoAtendeu: s.naoAtendeu, tempoMedioMin: tm == null ? null : +tm.toFixed(1), leadRespondeu: s.leadResp, leadNaoRespondeu: s.leadSemResp, vendas: s.vendas, faturamento: +s.faturamento.toFixed(2), conversao: s.recebidos ? +(100 * s.vendas / s.recebidos).toFixed(1) : 0, abertos: s.abertos };
     }).sort((a, b) => b.vendas - a.vendas || b.faturamento - a.faturamento || b.recebidos - a.recebidos);
-    const usdBrl = Number(process.env.USD_BRL) || 5.5;
     ia.custoUSD = +ia.custoUSD.toFixed(5);
-    res.json({
+    // série diária completa (dias sem movimento aparecem zerados)
+    const serie = [];
+    if (!camp && dias <= 120) for (let i = dias - 1; i >= 0; i--) { const k = diaBR(Date.now() - i * 86400000); serie.push({ dia: k, ...(porDia[k] || { responderam: 0, interessados: 0, passados: 0, vendas: 0 }) }); }
+    else for (const k of Object.keys(porDia).sort()) serie.push({ dia: k, ...porDia[k] });
+    const k = usdBrl();
+    return {
       dias, funil: { ...funil, faturamento: +funil.faturamento.toFixed(2) }, vendedores,
-      ia: { ...ia, custoBRL: +(ia.custoUSD * usdBrl).toFixed(4), porLeadBRL: ia.conversas ? +(ia.custoUSD * usdBrl / ia.conversas).toFixed(4) : 0, porVendaBRL: funil.vendas ? +(ia.custoUSD * usdBrl / funil.vendas).toFixed(3) : 0, modelo: cfg().modeloConversa },
-      motivos, campanhas: (db.oficial.campanhas || []).filter((x) => x.destinoLeads === "ia").slice(0, 60).map((x) => ({ id: x.id, nome: x.nome, criadoEm: x.criadoEm })),
-    });
+      ia: { ...ia, custoBRL: +(ia.custoUSD * k).toFixed(4), porLeadBRL: ia.conversas ? +(ia.custoUSD * k / ia.conversas).toFixed(4) : 0, porVendaBRL: funil.vendas ? +(ia.custoUSD * k / funil.vendas).toFixed(3) : 0, modelo: (infoModelo((agentePadrao() || {}).modelo) || {}).nome || (agentePadrao() || {}).modelo, modeloAnalises: (infoModelo(cfg().modeloLeitura) || {}).nome || cfg().modeloLeitura },
+      motivos, temperatura, porHora, serie,
+      etapas: etapasIA().map((x) => ({ id: x.id, nome: x.nome, tipo: x.tipo, total: etapas[x.id] || 0 })),
+      objecoes: Object.entries(objecoes).map(([categoria, x]) => ({ categoria, total: x.n, exemplos: x.exemplos })).sort((a, b) => b.total - a.total).slice(0, 10),
+      porCampanha: campanhas.slice(0, 30).map((c) => ({ id: c.id, nome: c.nome, criadoEm: c.criadoEm, enviados: c.enviados || 0, entregues: c.entregues || 0, ...(porCamp.get(c.id) || { responderam: 0, interessados: 0, passados: 0, vendas: 0 }) })),
+      campanhas: (db.oficial.campanhas || []).filter((x) => x.destinoLeads === "ia").slice(0, 60).map((x) => ({ id: x.id, nome: x.nome, criadoEm: x.criadoEm })),
+    };
+  }
+  app.get("/api/eng/metricas", auth, gerenteOnly, (req, res) => {
+    const dias = Math.max(1, Math.min(365, Number(req.query.dias) || 30));
+    res.json(calcularMetricas(dias, String(req.query.campanhaId || "")));
+  });
+
+  /* ---------------- análise completa do comercial feita pela IA (v3.3) ---------------- */
+  const FERRAMENTA_RELATORIO = {
+    nome: "registrar_relatorio",
+    descricao: "Entrega a análise do comercial, baseada só nos dados recebidos.",
+    parametros: { type: "object", additionalProperties: false, required: ["nota", "titulo", "resumo", "destaques", "gargalos", "plano"], properties: {
+      nota: { type: "number", description: "Nota de 0 a 10 para a saúde do comercial no período" },
+      titulo: { type: "string", description: "Uma frase que resume o período (máx. 12 palavras)" },
+      resumo: { type: "string", description: "3 a 5 frases, com os números mais importantes" },
+      destaques: { type: "array", items: { type: "string" }, description: "O que está funcionando bem, com número" },
+      gargalos: { type: "array", items: { type: "object", additionalProperties: false, required: ["titulo", "evidencia", "impacto", "acao"], properties: {
+        titulo: { type: "string" }, evidencia: { type: "string", description: "O número ou fato que mostra o problema" },
+        impacto: { type: "string", enum: ["alto", "medio", "baixo"] }, acao: { type: "string", description: "O que fazer, bem prático" } } } },
+      objecoes: { type: "array", items: { type: "object", additionalProperties: false, required: ["objecao", "como_responder"], properties: {
+        objecao: { type: "string" }, frequencia: { type: "string" }, como_responder: { type: "string", description: "Resposta sugerida, no tom de WhatsApp" } } } },
+      vendedores: { type: "array", items: { type: "object", additionalProperties: false, required: ["nome", "destaque", "melhorar"], properties: {
+        nome: { type: "string" }, destaque: { type: "string" }, melhorar: { type: "string" }, acao: { type: "string" } } } },
+      ia: { type: "string", description: "Como a IA está se saindo no primeiro contato e o que ajustar no treinamento dela" },
+      oportunidades: { type: "array", items: { type: "string" } },
+      plano: { type: "array", items: { type: "object", additionalProperties: false, required: ["acao", "quem", "quando"], properties: {
+        acao: { type: "string" }, quem: { type: "string" }, quando: { type: "string", description: "hoje, esta semana, este mês" } } } },
+      alertas: { type: "array", items: { type: "string" } },
+      previsao: { type: "string", description: "O que esperar nas próximas semanas se nada mudar, e se o plano for seguido" },
+    } },
+  };
+  const mascarar = (t) => String(t || "").replace(/\+?\d[\d\s().-]{7,}\d/g, "[telefone]").replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, "[email]");
+  function trechoConversa(chat, n = 8) {
+    return (chat.mensagens || []).filter((m) => (m.transcricao || m.content)).slice(-n).map((m) => (m.role === "them" ? "Lead: " : m.porIA ? "IA: " : "Vendedor: ") + mascarar(String(m.transcricao || m.content).replace(/\s+/g, " ").slice(0, 180))).join("\n");
+  }
+  function montarDadosRelatorio(dias, camp) {
+    const m = calcularMetricas(dias, camp);
+    const desde = Date.now() - dias * 86400000, antes = desde - dias * 86400000;
+    // comercial (Pipeline principal) e vendas, com o período anterior pra comparar
+    const ets = etapasCRM() || [];
+    const leads = (db.oficial.crmLeads || []).filter((l) => !l.pipelineId || l.pipelineId === "principal");
+    const porEtapa = {};
+    for (const l of leads) porEtapa[l.etapa] = (porEtapa[l.etapa] || 0) + 1;
+    const novos = leads.filter((l) => (l.criadoEm || 0) >= desde).length, novosAntes = leads.filter((l) => (l.criadoEm || 0) >= antes && (l.criadoEm || 0) < desde).length;
+    const V = obterVendas() || {}, pessoas = new Map((V.pessoas || []).map((p) => [p.id, p]));
+    const tsV = (v) => v.criadoEm || (v.data ? Date.parse(v.data + "T12:00:00") : 0);
+    const vPer = (V.lista || []).filter((v) => tsV(v) >= desde), vAnt = (V.lista || []).filter((v) => tsV(v) >= antes && tsV(v) < desde);
+    const soma = (l) => +l.reduce((a, v) => a + (Number(v.valor) || 0), 0).toFixed(2);
+    const agrupa = (l, chave) => { const o = {}; for (const v of l) { const k = chave(v) || "—"; const x = o[k] || (o[k] = { vendas: 0, valor: 0 }); x.vendas++; x.valor = +(x.valor + (Number(v.valor) || 0)).toFixed(2); } return Object.entries(o).map(([nome, x]) => ({ nome, ...x })).sort((a, b) => b.valor - a.valor).slice(0, 12); };
+    // amostras de conversa (sem telefone), pra IA entender objeções e o jeito de atender
+    const chats = Object.values(db.waChats || {}).filter((c) => c && c.eng && c.eng.respondeuEm && c.eng.respondeuEm >= desde && (!camp || c.eng.campanhaId === camp));
+    const perdidos = chats.filter((c) => c.eng.estado === "sem_interesse" || c.eng.estado === "saiu" || (etapaDe(c) || {}).tipo === "perdido").slice(-10);
+    const comVend = chats.filter((c) => c.eng.passadoEm && c.eng.estado === "com_vendedor").slice(-8);
+    const ganhos = chats.filter((c) => (etapaDe(c) || {}).tipo === "ganho").slice(-4);
+    const amostra = (l, tipo) => l.map((c) => ({ tipo, vendedor: ((db.users || []).find((u) => u.id === c.vendedorId) || {}).nome || null, etapa: (etapaDe(c) || {}).nome || null, motivo: c.eng.motivoPerda || null, conversa: trechoConversa(c) }));
+    const lac = typeof (kb() || {}).lacunasAbertas === "function" ? kb().lacunasAbertas(12) : [];
+    return {
+      periodo: { dias, de: diaBR(desde), ate: diaBR(Date.now()), unidade: unidadeNome() },
+      ia_funil: m.funil, ia: { conversas: m.ia.conversas, qualificou: m.ia.qualificou, passou: m.ia.passou, custo_reais: m.ia.custoBRL, custo_por_venda_reais: m.ia.porVendaBRL, modelo: m.ia.modelo },
+      ia_colunas: m.etapas.map((e) => ({ coluna: e.nome, leads: e.total })), temperatura: m.temperatura, motivos_perda: m.motivos,
+      objecoes_lidas_pela_ia: m.objecoes, respostas_por_hora: m.porHora, disparos: m.porCampanha,
+      vendedores_leads_da_ia: m.vendedores.map(({ id, foto, ...v }) => v),
+      comercial: { colunas: ets.map((e) => ({ coluna: e.lb, leads: porEtapa[e.k] || 0 })), leads_novos: novos, leads_novos_periodo_anterior: novosAntes },
+      vendas: { quantidade: vPer.length, valor: soma(vPer), ticket_medio: vPer.length ? +(soma(vPer) / vPer.length).toFixed(2) : 0, periodo_anterior: { quantidade: vAnt.length, valor: soma(vAnt) },
+        por_vendedor: agrupa(vPer, (v) => (pessoas.get(v.pessoaId) || {}).nome), por_curso: agrupa(vPer, (v) => v.curso) },
+      duvidas_que_a_ia_nao_soube: lac,
+      amostras: [...amostra(perdidos, "perdido"), ...amostra(comVend, "com vendedor, sem venda ainda"), ...amostra(ganhos, "ganho")],
+    };
+  }
+  app.post("/api/eng/relatorio", auth, gerenteOnly, async (req, res) => {
+    const b = req.body || {};
+    const dias = Math.max(1, Math.min(365, Number(b.dias) || 30));
+    const modelo = b.modelo && infoModelo(b.modelo) ? b.modelo : cfg().modeloLeitura || MODELO_PADRAO_LEITURA;
+    try {
+      const dados = montarDadosRelatorio(dias, String(b.campanhaId || ""));
+      const sistema = `Você é um diretor comercial sênior e analista de dados. Analisa o comercial de uma escola de cursos técnicos (${unidadeNome()}: manutenção de celulares e eletrônicos), que vende pelo WhatsApp: disparos em massa, uma IA faz o primeiro contato e qualifica, e passa os interessados para os vendedores.
+Regras:
+- Use SÓ os dados recebidos. Toda afirmação importante vem com o número que a sustenta (ex.: "38% dos que responderam pediram preço").
+- Seja específico e prático: nada de conselho genérico como "melhore o atendimento". Diga o quê, quem e como.
+- Compare com o período anterior quando houver. Aponte o maior gargalo do funil (onde mais gente se perde).
+- Vendedores: só comente quem tem pelo menos 3 leads. Seja justo, construtivo e direto.
+- Objeções: use as amostras e as objeções lidas pela IA; sugira respostas curtas, no tom de WhatsApp.
+- Se os dados forem poucos (ex.: a IA ainda não foi ligada), diga isso com clareza e foque no que dá pra concluir.
+- Português do Brasil, simples, sem jargão. Valores em reais.`;
+      const r = await extrair({ modelo, chaves: chaves(), sistema, texto: "Dados do período (JSON):\n" + JSON.stringify(dados), ferramenta: FERRAMENTA_RELATORIO, maxTokens: 7000, esforco: "medium" });
+      registrarUso(r.custoUSD, "leitura", r.modelo);
+      if (!r.dados) return res.status(502).json({ error: "A IA não conseguiu montar a análise. Tente de novo ou escolha outro cérebro." });
+      const c = cfg();
+      if (!Array.isArray(c.relatorios)) c.relatorios = [];
+      const rel = { id: "rl_" + Date.now().toString(36), criadoEm: Date.now(), dias, campanhaId: b.campanhaId || "", modelo: r.modelo, modeloNome: (infoModelo(r.modelo) || {}).nome || r.modelo, custoBRL: +(r.custoUSD * usdBrl()).toFixed(3), por: req.user.nome, dados: r.dados };
+      c.relatorios.unshift(rel);
+      c.relatorios = c.relatorios.slice(0, 12);
+      salvar();
+      res.json(rel);
+    } catch (e) {
+      console.error("[eng] relatório:", e.message);
+      res.status(e instanceof ErroIA ? 502 : 500).json({ error: e.message });
+    }
+  });
+  app.get("/api/eng/relatorios", auth, gerenteOnly, (req, res) => res.json(cfg().relatorios || []));
+
+  /* ---------------- Cérebro da IA (v3.3): qual IA conversa e qual analisa ---------------- */
+  // estimativas: uma conversa ≈ 5 respostas (3 mil tokens de entrada, 70% em cache, 200 de saída); um relatório ≈ 20 mil de entrada e 7 mil de saída
+  const custoMilConversas = (m) => 1000 * 5 * (3000 * (0.3 * m.entrada + 0.7 * (m.cacheLeitura || m.entrada)) + 200 * m.saida) / 1e6;
+  const custoRelatorio = (m) => (20000 * m.entrada + 7000 * m.saida) / 1e6;
+  function cerebroPublico() {
+    const c = cfg(), ch = chaves(), k = usdBrl();
+    const mask = (s) => (s ? "••••" + String(s).slice(-4) : "");
+    const env = { claude: !!process.env.ANTHROPIC_API_KEY, openai: !!process.env.OPENAI_API_KEY, gemini: !!(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY), openrouter: !!process.env.OPENROUTER_API_KEY };
+    const ag = agentePadrao() || {};
+    const mes = new Date().toISOString().slice(0, 7);
+    const porModelo = Object.entries((c.uso && c.uso.porModelo) || {}).filter(([kk]) => kk.startsWith(mes + "|")).map(([kk, x]) => ({ id: kk.split("|")[1], nome: (infoModelo(kk.split("|")[1]) || {}).nome || kk.split("|")[1], reais: +(x.usd * k).toFixed(2), chamadas: x.chamadas })).sort((a, b) => b.reais - a.reais);
+    const usados = new Set([ag.modelo, c.modeloLeitura, ...c.agentes.map((a) => a.modelo)]);
+    return {
+      conversa: ag.modelo, analises: c.modeloLeitura, usdBrl: k,
+      agentes: c.agentes.map((a) => ({ id: a.id, nome: a.nome, modelo: a.modelo, padrao: !!a.padrao, ativo: !!a.ativo })),
+      modelos: listaModelos().filter((m) => !m.antigo || usados.has(m.id)).map((m) => ({ id: m.id, nome: m.nome, provedor: m.provedor, resumo: m.resumo, nivel: m.nivel, entrada: m.entrada, saida: m.saida, temChave: !!ch[m.provedor], milConversasBRL: +(custoMilConversas(m) * k).toFixed(2), relatorioBRL: +(custoRelatorio(m) * k).toFixed(3) })),
+      provedores: Object.entries(PROVEDORES).map(([id, p]) => ({ id, nome: p.nome, site: p.site, variavel: p.chave, servidor: env[id], colada: mask(c.chaves[id]), pronta: !!ch[id] })),
+      gastoMes: { reais: +porModelo.reduce((a, x) => a + x.reais, 0).toFixed(2), porModelo },
+    };
+  }
+  app.get("/api/eng/cerebro", auth, gerenteOnly, (req, res) => res.json(cerebroPublico()));
+  app.put("/api/eng/cerebro", auth, gerenteOnly, (req, res) => {
+    const b = req.body || {}, c = cfg();
+    if (b.addExtra && typeof b.addExtra === "object") {
+      const x = b.addExtra;
+      if (!/^or:[\w.-]+\/[\w.:-]+$/.test(String(x.id || ""))) return res.status(400).json({ error: "Modelo inválido" });
+      c.modelosExtras = [...c.modelosExtras.filter((m) => m.id !== x.id), { id: x.id, nome: String(x.nome || "").slice(0, 60), entrada: +x.entrada || 0, saida: +x.saida || 0, cacheLeitura: +x.cacheLeitura || 0 }].slice(-20);
+      registrarExtras(c.modelosExtras);
+    }
+    if (b.removerExtra) {
+      const usados = new Set([c.modeloLeitura, ...c.agentes.map((a) => a.modelo)]);
+      if (usados.has(b.removerExtra)) return res.status(400).json({ error: "Esse modelo está em uso. Troque o cérebro antes de tirar da lista." });
+      c.modelosExtras = c.modelosExtras.filter((m) => m.id !== b.removerExtra); registrarExtras(c.modelosExtras);
+    }
+    if (b.conversa !== undefined) {
+      if (!infoModelo(b.conversa)) return res.status(400).json({ error: "Modelo desconhecido" });
+      const alvo = b.aplicarTodos ? c.agentes : [agentePadrao()].filter(Boolean);
+      for (const a of alvo) { a.modelo = b.conversa; a.atualizado_em = new Date().toISOString(); }
+      c.modeloConversa = b.conversa;
+    }
+    if (b.analises !== undefined) { if (!infoModelo(b.analises)) return res.status(400).json({ error: "Modelo desconhecido" }); c.modeloLeitura = b.analises; }
+    if (b.chaves && typeof b.chaves === "object") for (const kk of Object.keys(PROVEDORES)) if (typeof b.chaves[kk] === "string" && !b.chaves[kk].startsWith("••••")) c.chaves[kk] = b.chaves[kk].trim().slice(0, 300);
+    salvar();
+    res.json(cerebroPublico());
+  });
+  app.post("/api/eng/cerebro/testar", auth, gerenteOnly, async (req, res) => {
+    const modelo = String((req.body && req.body.modelo) || "");
+    if (!infoModelo(modelo)) return res.status(400).json({ error: "Modelo desconhecido" });
+    try { const r = await testarModelo({ modelo, chaves: chaves() }); registrarUso(r.custoUSD, "leitura", modelo); res.json(r); }
+    catch (e) { res.json({ ok: false, erro: e.message }); }
+  });
+  app.get("/api/eng/cerebro/catalogo", auth, gerenteOnly, async (req, res) => {
+    try { res.json(await catalogoOpenRouter(String(req.query.q || ""))); }
+    catch (e) { res.status(502).json({ error: e.message }); }
   });
 
   // análises que antes usavam a OpenAI direto agora passam pela IA escolhida (modelo de leitura)
   async function textoIA(sistema, texto, maxTokens) {
     const r = await escrever({ modelo: cfg().modeloLeitura, sistema, texto, chaves: chaves(), maxTokens });
-    registrarUso(r.custoUSD, "leitura");
+    registrarUso(r.custoUSD, "leitura", r.modelo);
     return r.texto;
   }
 

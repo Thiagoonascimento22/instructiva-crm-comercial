@@ -68,7 +68,7 @@
   border: 1px solid rgba(99, 102, 241, 0.22);
 }
 .unidade-nm { color: #fff; }
-.unidade-s { color: #7fd8b4; }
+.unidade-s { color: #8b5cf6; }
 .unidade-dot { background: #818cf8; box-shadow: 0 0 0 4px rgba(129, 140, 248, 0.18); }
 .side-busca { background: rgba(255, 255, 255, 0.04); border-color: rgba(255, 255, 255, 0.08); color: #8b95a5; }
 .side-busca:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
@@ -232,7 +232,7 @@ mark.realce { background: var(--realce); color: var(--realce-ink); border-radius
 /* cartão de ligação dentro da conversa */
 .of-lig {
   display: flex; align-items: center; gap: 10px; max-width: 320px; padding: 10px 14px; text-align: left; cursor: pointer;
-  border-radius: 12px; border: 1px solid #b7e4c7; background: #ecfdf3; color: inherit; font: inherit;
+  border-radius: 12px; border: 1px solid #a78bfa; background: #f5f3ff; color: inherit; font: inherit;
 }
 .of-lig-ic { width: 34px; height: 34px; border-radius: 50%; background: #e0e7ff; display: inline-flex; align-items: center; justify-content: center; flex: none; font-size: 16px; }
 .of-lig-txt { min-width: 0; display: flex; flex-direction: column; }
@@ -309,7 +309,7 @@ mark.realce { background: var(--realce); color: var(--realce-ink); border-radius
 /* botão / selo do Google */
 .ag-glogo {
   width: 16px; height: 16px; flex: none; border-radius: 4px;
-  background: conic-gradient(from -45deg, #ea4335 0 25%, #fbbc05 0 50%, #34a853 0 75%, #4285f4 0);
+  background: conic-gradient(from -45deg, #ea4335 0 25%, #fbbc05 0 50%, #5b21b6 0 75%, #4285f4 0);
   -webkit-mask: radial-gradient(circle at center, transparent 3.2px, #000 3.6px); mask: radial-gradient(circle at center, transparent 3.2px, #000 3.6px);
 }
 .ag-gbtn {
@@ -327,7 +327,7 @@ mark.realce { background: var(--realce); color: var(--realce-ink); border-radius
 .ag-gchip em { font-style: normal; font-weight: 500; opacity: 0.8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .ag-gchip .ico { width: 14px; height: 14px; flex: none; }
 .ag-gchip.off { background: var(--surface-2); color: var(--faint); cursor: default; font-weight: 500; }
-.ag-gdot { width: 8px; height: 8px; border-radius: 50%; background: #12b76a; box-shadow: 0 0 0 3px rgba(18, 183, 106, 0.2); flex: none; }
+.ag-gdot { width: 8px; height: 8px; border-radius: 50%; background: #7c3aed; box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.2); flex: none; }
 .ag-gmenu {
   position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 240px; padding: 6px;
   background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-lg);

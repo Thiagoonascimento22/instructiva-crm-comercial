@@ -88,3 +88,21 @@
 .nav .nav-pipe .nav-pipe-mais { width: 24px !important; min-width: 24px; flex: none !important; justify-content: center; }
 .nav .nav-pipes-lista .nav-pipe-novo { width: 100% !important; justify-content: flex-start; }
 .nav .nav-pipe-menu button { justify-content: flex-start; }
+
+/* v3.3 · Equipe & Acessos: telas de cada vendedor */
+.telas-vend { margin-top: 16px; }
+.telas-vend-wrap { overflow-x: auto; padding: 0 4px 4px; }
+.telas-vend-tab { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+.telas-vend-tab th { padding: 10px 8px; font-weight: 600; font-size: 11.5px; color: var(--muted); text-align: center; white-space: nowrap; border-bottom: 1px solid var(--line); vertical-align: bottom; }
+.telas-vend-tab th > span { display: block; margin-bottom: 4px; }
+.telas-vend-tab th.nm, .telas-vend-tab td.nm { text-align: left; }
+.telas-vend-tab td { padding: 8px; text-align: center; border-bottom: 1px solid var(--line); }
+.telas-vend-tab tr:last-child td { border-bottom: 0; }
+.telas-vend-tab tbody tr:hover td { background: color-mix(in srgb, var(--brand) 4%, transparent); }
+.telas-vend-tab td.nm { display: flex; align-items: center; gap: 9px; font-weight: 600; color: var(--text); white-space: nowrap; min-width: 180px; }
+.telas-vend-tab .sw-sm { width: 36px; height: 21px; }
+.telas-vend-tab .sw-sm .sw-dot { width: 15px; height: 15px; }
+.telas-vend-tab .sw-sm.on .sw-dot { transform: translateX(15px); }
+.telas-todos, .telas-padrao { border: 1px solid var(--line); background: transparent; color: var(--brand); border-radius: 999px; padding: 1px 8px; font: inherit; font-size: 10.5px; font-weight: 600; cursor: pointer; }
+.telas-todos:hover, .telas-padrao:hover { background: var(--brand-soft); border-color: transparent; }
+.telas-vend-obs { padding: 10px 16px 14px; font-size: 12px; color: var(--muted); line-height: 1.45; }

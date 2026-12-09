@@ -7,6 +7,7 @@
    ============================================================ */
 
 import { execFile } from "child_process";
+import { TELAS_VEND, telasDoVendedor, telasPadrao, podeTela, salvarTelas, personalizado } from "./acessos.js";
 import os from "os";
 import { createRequire } from "module";
 // lógica central do "Lead Atualizado" (recorrente), pura e testada (server/leadRecorrente.js)
@@ -1791,10 +1792,45 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
   function permiteVend(chave) {
     return (req, res, next) => {
       if (req.user.role === "gerente") return next();
-      if (req.user.role === "vendedor" && acessoVend()[chave]) return next();
+      if (req.user.role === "vendedor" && (chave === "crm" || chave === "vendas" ? podeTela(db, req.user, chave) : acessoVend()[chave])) return next();
       return res.status(403).json({ error: "Acesso restrito" });
     };
   }
+  // v3.3: barra o vendedor numa tela que o gerente não liberou pra ele
+  function exigeTela(tela) {
+    return (req, res, next) => {
+      if (req.user && req.user.role === "vendedor" && !podeTela(db, req.user, tela)) return res.status(403).json({ error: "Essa tela não está liberada pra você. Fale com o gerente." });
+      next();
+    };
+  }
+  // telas que o próprio usuário pode ver (o menu usa)
+  app.get("/api/oficial/minhas-telas", auth, (req, res) => {
+    const todas = {};
+    for (const t of TELAS_VEND) todas[t.k] = req.user.role === "gerente" ? true : req.user.role === "vendedor" ? podeTela(db, req.user, t.k) : false;
+    res.json({ telas: todas });
+  });
+  // gerente: telas de cada vendedor
+  app.get("/api/oficial/telas-vendedores", auth, gerenteOnly, (req, res) => {
+    const vendedores = (db.users || []).filter((u) => u.role === "vendedor" && u.ativo).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"))
+      .map((u) => ({ id: u.id, nome: u.nome, foto: u.foto || "", telas: telasDoVendedor(db, u), personalizado: personalizado(db, u.id) }));
+    res.json({ lista: TELAS_VEND, padrao: telasPadrao(db), vendedores });
+  });
+  app.put("/api/oficial/telas-vendedores/:id", auth, gerenteOnly, (req, res) => {
+    const u = (db.users || []).find((x) => x.id === req.params.id && x.role === "vendedor");
+    if (!u) return res.status(404).json({ error: "Vendedor não encontrado" });
+    const b = (req.body && req.body.telas) || {};
+    if (b.__padrao === true) { if (db.oficial.telasVend) delete db.oficial.telasVend[u.id]; }
+    else salvarTelas(db, u.id, b);
+    salvar();
+    res.json({ id: u.id, telas: telasDoVendedor(db, u), personalizado: personalizado(db, u.id) });
+  });
+  app.put("/api/oficial/telas-vendedores", auth, gerenteOnly, (req, res) => {
+    const tela = String((req.body && req.body.tela) || ""), valor = !!(req.body && req.body.valor);
+    if (!TELAS_VEND.some((t) => t.k === tela)) return res.status(400).json({ error: "Tela desconhecida" });
+    for (const u of (db.users || []).filter((x) => x.role === "vendedor" && x.ativo)) salvarTelas(db, u.id, { [tela]: valor });
+    salvar();
+    res.json({ ok: true });
+  });
   // Qualquer usuário lê (o front usa pra montar o menu). Só o DONO altera.
   app.get("/api/oficial/acesso-vendedor", auth, (req, res) => {
     res.json({ acessoVend: acessoVend() });
@@ -1808,9 +1844,39 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     res.json({ ok: true, acessoVend: acessoVend() });
   });
 
+  // v3.3: Pipeline rápido (só o que mudou). Interruptor por unidade: variável CRM_INCREMENTAL=1 liga, =0 desliga.
+  // Sem a variável, entra ligado só em Toledo (uma unidade primeiro); Jesuítas continua baixando tudo como antes.
+  const PIPELINE_RAPIDO = process.env.CRM_INCREMENTAL ? process.env.CRM_INCREMENTAL === "1" : String(process.env.UNIDADE || "").toLowerCase() === "toledo";
+  // leads apagados recentemente (só na memória), pra quem atualiza "só o que mudou" tirar da tela
+  const removidosCRM = [];
+  function marcarRemovidos(ids) {
+    const em = Date.now();
+    for (const id of ids) removidosCRM.push({ id, em });
+    if (removidosCRM.length > 2000) removidosCRM.splice(0, removidosCRM.length - 2000);
+  }
   app.get("/api/oficial/crm", auth, permiteVend("crm"), (req, res) => {
     garantirCRM();
     const ehVend = req.user.role === "vendedor";
+    // v3.3: ?desde=<carimbo> devolve só os leads que mudaram (a tela não baixa 30 mil leads de novo a cada mexida)
+    const desde = PIPELINE_RAPIDO ? Number(req.query.desde) || 0 : 0;
+    if (desde > 0) {
+      const pidI = pipelineReq(req);
+      const nomes = new Map((db.users || []).map((u) => [u.id, u]));
+      const visivel = (l) => (!ehVend || podeVerVend(req.user, l.vendedorId)) && (pidI === "todos" || pidDe(l) === pidI);
+      let total = 0;
+      const mudados = [], fora = [];
+      for (const l of (db.oficial.crmLeads || [])) {
+        const vis = visivel(l);
+        if (vis) total++;
+        if ((l.atualizadoEm || 0) > desde) { if (vis) mudados.push(crmLeadLista(l, nomes)); else fora.push(l.id); }
+      }
+      for (const x of removidosCRM) if (x.em >= desde) fora.push(x.id);
+      return res.json({
+        incremental: true, pipeline: pidI, etapas: etapasDe(pidI), leads: mudados, fora, total,
+        crmVendedores: ehVend ? [] : (db.oficial.crmVendedores || []), soMeus: ehVend, // vendedores (com foto) só vêm na carga completa
+
+      });
+    }
     let leads = (db.oficial.crmLeads || []);
     if (ehVend) leads = leads.filter((l) => podeVerVend(req.user, l.vendedorId)); // vendedor só vê os leads dele
     const pid = pipelineReq(req);
@@ -2032,6 +2098,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     garantirCRM();
     if (req.user.role === "vendedor") return res.status(403).json({ error: "Vendedor não pode excluir leads" });
     db.oficial.crmLeads = (db.oficial.crmLeads || []).filter((x) => x.id !== req.params.id);
+    marcarRemovidos([req.params.id]);
     salvar();
     res.json({ ok: true });
   });
@@ -2078,14 +2145,16 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
   });
 
   // ---- v3.2: pipelines (submenu do Pipeline: renomear, adicionar, apagar) ----
-  app.get("/api/oficial/pipelines", auth, permiteVend("crm"), (req, res) => {
+  app.get("/api/oficial/pipelines", auth, (req, res) => {
     garantirCRM();
     const ehVend = req.user.role === "vendedor";
+    const veCRM = podeTela(db, req.user, "crm"), veIA = podeTela(db, req.user, "funilIA");
+    if (!veCRM && !veIA) return res.json([]);
     const conta = {};
     for (const l of (db.oficial.crmLeads || [])) { if (ehVend && !podeVerVend(req.user, l.vendedorId)) continue; const p = pidDe(l); conta[p] = (conta[p] || 0) + 1; }
     let ia = 0;
     for (const c of Object.values(db.waChats || {})) if (c && c.eng && c.eng.estado !== "aguardando" && !c.encerrado && (!ehVend || podeVerVend(req.user, c.vendedorId))) ia++;
-    res.json(pipelinesCRM().map((p) => ({ id: p.id, nome: p.nome, tipo: p.tipo || "normal", fixo: !!p.fixo, total: p.tipo === "ia" ? ia : (conta[p.id] || 0) })));
+    res.json(pipelinesCRM().filter((p) => (p.tipo === "ia" ? veIA : veCRM)).map((p) => ({ id: p.id, nome: p.nome, tipo: p.tipo || "normal", fixo: !!p.fixo, total: p.tipo === "ia" ? ia : (conta[p.id] || 0) })));
   });
   app.post("/api/oficial/pipelines", auth, gerenteOnly, (req, res) => {
     const nome = String((req.body && req.body.nome) || "").trim().slice(0, 40);
@@ -2443,11 +2512,13 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     let removidos = 0, excluidos = 0;
     if (excluir) {
       const restantes = [];
+      const fora = [];
       for (const l of (db.oficial.crmLeads || [])) {
-        if (idSet.has(l.id) && l.base) { excluidos++; continue; }
+        if (idSet.has(l.id) && l.base) { excluidos++; fora.push(l.id); continue; }
         restantes.push(l);
       }
       db.oficial.crmLeads = restantes;
+      marcarRemovidos(fora);
     } else {
       for (const l of (db.oficial.crmLeads || [])) {
         if (!idSet.has(l.id) || !l.base) continue;
@@ -2513,7 +2584,9 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     if (req.user.role === "vendedor") return res.status(403).json({ error: "Vendedor não pode excluir leads" });
     const ids = Array.isArray((req.body || {}).ids) ? req.body.ids : [];
     const antes = (db.oficial.crmLeads || []).length;
-    db.oficial.crmLeads = (db.oficial.crmLeads || []).filter((l) => !ids.includes(l.id));
+    const idSet = new Set(ids);
+    db.oficial.crmLeads = (db.oficial.crmLeads || []).filter((l) => !idSet.has(l.id));
+    marcarRemovidos(ids);
     salvar();
     res.json({ ok: true, excluidos: antes - db.oficial.crmLeads.length });
   });
@@ -2910,7 +2983,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
 
   /* guarda a imagem (ou vídeo/PDF) que vai no topo do disparo — o front já manda
      a imagem comprimida. Devolve o nome do arquivo pra usar no /disparar. */
-  app.post("/api/oficial/midia-disparo", auth, async (req, res) => {
+  app.post("/api/oficial/midia-disparo", auth, exigeTela("disparo"), async (req, res) => {
     if (!MEDIA_DIR || !fs || !path) return res.status(500).json({ error: "Servidor sem pasta de mídia" });
     const b = req.body || {};
     const mime = String(b.mime || "").toLowerCase().split(";")[0];
@@ -2930,7 +3003,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     }
   });
 
-  app.post("/api/oficial/disparar", auth, async (req, res) => {
+  app.post("/api/oficial/disparar", auth, exigeTela("disparo"), async (req, res) => {
     const b = req.body || {};
     const numeroCfg = numeroPermitido(req, b.numeroId);
     if (!numeroCfg) return res.status(400).json({ error: "Escolha um número válido (ou você não tem acesso a ele)" });
@@ -3235,7 +3308,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
   });
 
   /* retomar uma campanha que parou no meio (ex: servidor reiniciou) */
-  app.post("/api/oficial/campanhas/:id/retomar", auth, (req, res) => {
+  app.post("/api/oficial/campanhas/:id/retomar", auth, exigeTela("disparo"), (req, res) => {
     const campanha = (db.oficial.campanhas || []).find((x) => x.id === req.params.id);
     if (!campanha) return res.status(404).json({ error: "Campanha não encontrada" });
     if (!campanhaDoUsuario(req, campanha)) return res.status(403).json({ error: "Essa campanha não é sua" });
@@ -3252,7 +3325,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
 
   /* RE-DISPARAR: reenvia o template pra quem recebeu essa campanha mas NÃO respondeu.
      Reconstrói a lista a partir das conversas salvas (não precisa colar nada de novo). */
-  app.post("/api/oficial/campanhas/:id/redisparar", auth, (req, res) => {
+  app.post("/api/oficial/campanhas/:id/redisparar", auth, exigeTela("disparo"), (req, res) => {
     const campanha = (db.oficial.campanhas || []).find((x) => x.id === req.params.id);
     if (!campanha) return res.status(404).json({ error: "Campanha não encontrada" });
     if (!campanhaDoUsuario(req, campanha)) return res.status(403).json({ error: "Essa campanha não é sua" });
@@ -3763,7 +3836,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
   });
 
   // ===== ANÁLISE IA — a IA lê as conversas do vendedor no período e dá feedback =====
-  app.post("/api/oficial/analise-ia", auth, async (req, res) => {
+  app.post("/api/oficial/analise-ia", auth, exigeTela("analiseia"), async (req, res) => {
     try {
       garantirEstrutura();
       const b = req.body || {};
@@ -4065,7 +4138,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     res.json({ v: n + ":" + maxAt + ":" + naoLidas });
   });
 
-  app.get("/api/oficial/chats", auth, (req, res) => {
+  app.get("/api/oficial/chats", auth, exigeTela("caixa"), (req, res) => {
     const q = String(req.query.q || "").trim().toLowerCase();
     let chats = Object.values(db.waChats).filter((c) => c.canal === "oficial" || c.canal === "instagram");
     const incluirEncerrados = String(req.query.encerrados || "") === "1";
@@ -4810,7 +4883,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
   app.get("/api/oficial/desempenho", auth, (req, res) => {
     garantirEstrutura();
     // gerente pode esconder o desempenho dos vendedores
-    if (req.user.role === "vendedor" && acessoVend().desempenhoOculto) return res.status(403).json({ error: "Acesso restrito" });
+    if (req.user.role === "vendedor" && !podeTela(db, req.user, "desempenho")) return res.status(403).json({ error: "Acesso restrito" });
     const mes = /^\d{4}-\d{2}$/.test(String(req.query.mes || "")) ? req.query.mes : mesDesempenho(Date.now());
     const todosMes = desempenhoDoMes(mes);
     let lista = todosMes;

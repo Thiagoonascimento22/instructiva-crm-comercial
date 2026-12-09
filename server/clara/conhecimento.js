@@ -1075,7 +1075,13 @@ ${textoCatalogo(ps)}`;
     return ids.length;
   }
 
+  // v3.3: dúvidas que a IA não soube responder (pra análise da IA nas métricas)
+  function lacunasAbertas(n = 15) {
+    return lacunas.filter((l) => l.status === "aberta").sort((a, b) => (Number(b.ocorrencias) || 0) - (Number(a.ocorrencias) || 0)).slice(0, n).map((l) => ({ pergunta: l.pergunta, vezes: Number(l.ocorrencias) || 1 }));
+  }
+
   return {
+    lacunasAbertas,
     buscar, registrarLacuna, produtos, resumoParaPrompt,
     formatarTrechos, textoCatalogo, sincronizarCatalogo,
     totalDocumentosDoAgente, copiarDocumentosDoAgente, apagarDocumentosDoAgente,

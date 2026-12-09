@@ -1,8 +1,10 @@
 # Instructiva CRM — Comercial
 
 CRM de vendas da Escola Instructiva: caixa de entrada do WhatsApp oficial (Meta),
-disparo em massa, Pipeline, vendas, desempenho, agenda, painel da TV e a
-**Engenharia de Vendas** (a IA qualifica quem responde aos disparos e passa pro vendedor).
+disparo em massa, vários Pipelines, vendas, desempenho, agenda, painel da TV e a
+**Clara dentro do CRM** (a IA qualifica quem responde aos disparos e passa pro vendedor),
+com o **Cérebro da IA** (escolha de GPT, Gemini, Claude ou outras pelo OpenRouter) e a
+análise completa do comercial feita pela IA.
 
 Um código só, dois serviços no Railway:
 
@@ -25,15 +27,21 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
 | O quê | Onde | Padrão |
 |---|---|---|
 | Banco em Postgres | variável `ARMAZENAMENTO=postgres` + `DATABASE_URL=${{Postgres.DATABASE_URL}}` | arquivos (`/data/crm.json`, `/data/waChats.json`) |
-| Engenharia de Vendas | tela Engenharia de Vendas › Ligada | desligada |
+| IA que atende (Clara) | Inteligência › Treinar a IA › Avançado › IA ativa | desligada |
+| Pipeline rápido (só baixa o que mudou) | variável `CRM_INCREMENTAL` (`1` liga, `0` desliga) | sem a variável: ligado só em Toledo |
 
 - **Postgres** (`server/armazem.js`): conversas, leads e índices gravados linha a linha, só o que mudou.
   A marca `/data/ARMAZENAMENTO.json` diz quem é a fonte. Para voltar aos arquivos, tire a variável
   `ARMAZENAMENTO`: o boot exporta o Postgres de volta pros arquivos. Os backups de 10 em 10 min
   (`/data/crm.backup.*.json`) e o diário (`/data/backups/`) continuam nos dois modos.
-- **Engenharia de Vendas** (`server/engenharia.js` + `server/ia/provedores.js`): IA escolhida na tela
-  (GPT-6 Luna, Gemini ou Claude), prazo de resposta, redistribuição, fila fora do horário, SAIR,
-  nota fixada na conversa, aviso no CRM e no WhatsApp pessoal (template de utilidade), métricas.
+- **IA (Clara)** (`server/engenharia.js`, `server/clara/*`, `server/ia/provedores.js`): treinamento,
+  base de conhecimento e funil da Clara; prazo de resposta, redistribuição, fila fora do horário, SAIR,
+  nota fixada na conversa, aviso no CRM e no WhatsApp pessoal (template de utilidade).
+- **Cérebro da IA** (Inteligência › Cérebro da IA): qual IA conversa e qual faz as análises.
+  Chaves: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (variável ou
+  colada na tela). O OpenRouter dá acesso a DeepSeek, Grok, Qwen, Mistral, Llama etc. com uma chave só.
+- **Telas de cada vendedor** (Configurações › Equipe & Acessos, `server/acessos.js`): sem escolha,
+  vale o padrão antigo (Configurações › Sistema › Acesso dos vendedores). O servidor também barra.
 
 As vendas ficam sempre em `/data/vendas.json` (arquivo próprio).
 
@@ -43,13 +51,16 @@ As vendas ficam sempre em `/data/vendas.json` (arquivo próprio).
 server/index.js        servidor, login, banco, backups, rotas gerais
 server/armazem.js      banco em Postgres (liga por variável)
 server/oficial.js      WhatsApp oficial: números, webhook, caixa, disparo, Pipeline, desempenho
-server/engenharia.js   Engenharia de Vendas (IA qualifica e passa pro vendedor)
-server/ia/provedores.js Claude / GPT / Gemini numa porta só
+server/engenharia.js   motor da IA: qualifica, passa pro vendedor, métricas, análise completa, cérebro
+server/clara/          telas da Clara no CRM: prompt, base de conhecimento, rotas /api/ia/*
+server/ia/provedores.js Claude / GPT / Gemini / OpenRouter numa porta só
+server/acessos.js      telas de cada vendedor
 server/vendas.js       vendas, metas, painel da TV (/api/vendas/tv)
 server/agenda.js       agenda + Google Agenda
 server/atendimento.js  análise de atendimento por IA (dono)
 server/static/painel-geral.html  painel da TV (/painel-geral, /tv-academy, /tv-todas)
-src/                   front (React + Vite)
+src/                   front (React + Vite); src/ia-telas.jsx = Métricas e Cérebro da IA (carrega à parte)
+clara/                 mini-app da Clara (build vai pra public/ia → /ia)
 public/                arquivos estáticos (tv.html, privacidade, ícones)
 ```
 

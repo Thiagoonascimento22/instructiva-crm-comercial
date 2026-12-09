@@ -1,7 +1,11 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from "react";
 import { createPortal } from "react-dom";
 import { api, getToken, setToken, setPipelineAtual } from "./api.js";
 import { LOGO_FULL, LOGO_LIGHT } from "./logos.js";
+// v3.3: telas da IA num pedaço separado (só baixa quando alguém abre)
+const MetricasIA = lazy(() => import("./ia-telas.jsx").then((m) => ({ default: m.MetricasIA })));
+const CerebroIA = lazy(() => import("./ia-telas.jsx").then((m) => ({ default: m.CerebroIA })));
+const Carregando = () => <div className="panel" style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div>;
 
 function Portal({ children }) {
   return createPortal(children, document.body);
@@ -59,6 +63,7 @@ const I = {
   play: (p) => (<svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M7 5l12 7-12 7z"/></svg>),
   megaphone: (p) => (<svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 10v4a1 1 0 0 0 1 1h2l8 4V5L7 9H5a1 1 0 0 0-1 1zM18 9a3 3 0 0 1 0 6"/></svg>),
   alert: (p) => (<svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l9 16H3z"/><path d="M12 9v5M12 17.5v.5"/></svg>),
+  cerebro: (p) => (<svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/><path d="M12 5v13"/></svg>),
   gauge: (p) => (<svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 20a8 8 0 1 1 16 0"/><path d="M12 20l4-6"/></svg>),
   user: (p) => (<svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>),
   list: (p) => (<svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>),
@@ -256,11 +261,19 @@ function useAtualizacaoSilenciosa() {
 
 /* ============================ NOVIDADES DA VERSÃO (v2.2) ============================ */
 // Aparece uma vez só pra cada pessoa (fica marcado no servidor). Dá pra rever clicando na versão, no rodapé do menu.
-const VERSAO_NOVIDADES = "v2.7";
+const VERSAO_NOVIDADES = "v3.3";
 function Novidades({ user, perfil, pode, ehMac, onClose, soNovos = false }) {
   const itens = [
-    { ic: I.cash, t: "Quanto custa cada disparo", d: "Em Disparo › Métricas e custos: o custo de hoje, da semana e do mês, já com os 12,5% de imposto, e quanto saiu cada pessoa que respondeu. Cada um vê o seu.", para: "comercial", se: pode.disparo, novo: true },
-    { ic: I.users, t: "Custo por vendedor e por número", d: "Veja quanto cada vendedor gastou no dia, na semana e no mês, e confira por número com a fatura da Meta. O preço por mensagem e o imposto você muda ali mesmo.", para: "gerente", novo: true },
+    { ic: I.cerebro, t: "Cérebro da IA", d: "Em Inteligência › Cérebro da IA você escolhe qual IA conversa com os clientes e qual faz as análises: GPT, Gemini, Claude e, com uma chave só, DeepSeek, Grok, Qwen, Mistral, Llama e outras. Mostra quanto custa cada uma e quanto já gastou no mês.", para: "gerente", novo: true },
+    { ic: I.brilho, t: "Análise completa feita pela IA", d: "Em Métricas da IA, clique em Gerar análise: a IA lê os números, as conversas perdidas e as objeções e devolve nota, gargalos, respostas prontas pras objeções e um plano de ação pra marcar o que já fez.", para: "gerente", novo: true },
+    { ic: I.trend, t: "Métricas da IA novas", d: "Evolução por dia, os horários em que os leads mais respondem, onde estão os leads da IA, temperatura, objeções mais comuns e o resultado de cada disparo.", para: "gerente", novo: true },
+    { ic: I.users, t: "Telas de cada vendedor", d: "Em Configurações › Equipe & Acessos você liga e desliga, vendedor por vendedor, o que cada um vê no menu. Vale na hora.", para: "gerente", novo: true },
+    { ic: I.pipe, t: "Vários pipelines", d: "No menu, o Pipeline abre uma lista: crie, renomeie e apague pipelines (só o gerente), e o pipeline IA mostra o funil da IA.", para: "gerente", novo: true },
+    { ic: I.wa, t: "Caixa de entrada com abas", d: perfil === "gerente" ? "Oficial, Não oficial e IA: cada coisa no seu lugar, sem bagunça." : "Oficial e Não oficial em abas separadas: cada coisa no seu lugar, sem bagunça.", para: "comercial", se: pode.caixa, novo: true },
+    { ic: I.raio, t: "Pipeline mais leve", d: "O Pipeline agora atualiza só o que mudou, em vez de baixar todos os leads de novo. Menos travada, principalmente com muitos leads.", para: "comercial", se: pode.crm, novo: true },
+    { ic: I.brilho, t: "Cores novas", d: "O CRM ganhou o visual índigo da Clara, no modo claro e no escuro.", para: "todos", novo: true },
+    { ic: I.cash, t: "Quanto custa cada disparo", d: "Em Disparo › Métricas e custos: o custo de hoje, da semana e do mês, já com os 12,5% de imposto, e quanto saiu cada pessoa que respondeu. Cada um vê o seu.", para: "comercial", se: pode.disparo },
+    { ic: I.users, t: "Custo por vendedor e por número", d: "Veja quanto cada vendedor gastou no dia, na semana e no mês, e confira por número com a fatura da Meta. O preço por mensagem e o imposto você muda ali mesmo.", para: "gerente" },
     { ic: I.calendar, t: "Agenda com Google Agenda", d: "Nova tela Agenda: marque reunião, ligação ou visita com o cliente. Conectando o seu Google, vai junto pro Google Agenda com lembrete no celular, link do Meet e convite pro cliente.", para: "comercial", se: pode.agenda },
     { ic: I.clock, t: "Agendar direto do lead", d: "Na ficha do lead (ao lado da conversa) e no Pipeline tem o botão Agendar. E alguns minutos antes, o sistema te avisa na tela.", para: "comercial", se: pode.agenda },
     { ic: I.search, t: "Busca nas mensagens", d: "Na Caixa de entrada, digite qualquer palavra: aparecem as conversas e as mensagens que falam disso, igual ao WhatsApp. Pode escrever sem acento, e acha até o que foi falado nos áudios.", para: "comercial", se: pode.caixa },
@@ -272,7 +285,7 @@ function Novidades({ user, perfil, pode, ehMac, onClose, soNovos = false }) {
     { ic: I.nota, t: "Cursos padronizados", d: "Em Vendas › Gerenciar: Padronizar cursos deixa as vendas antigas com o nome certo, e Cursos cadastra os novos.", para: "gerente" },
     { ic: I.image, t: "Disparo com imagem", d: "No Disparo, escolha Só a imagem ou Imagem + mensagem. Dá pra arrastar a foto direto pra tela e ver a prévia igual no WhatsApp.", para: "comercial", se: pode.disparo },
     { ic: I.user, t: "Nome do cliente no disparo", d: "Template com {{1}} sai com o primeiro nome de cada contato da lista. Quem estiver sem nome recebe um texto que você escolhe.", para: "comercial", se: pode.disparo },
-    { ic: I.brilho, t: "Visual novo", d: "Cores grafite e esmeralda, modo claro e escuro e um menu que recolhe pra sobrar mais espaço na tela.", para: "todos" },
+    { ic: I.brilho, t: "Visual novo", d: "Modo claro e escuro e um menu que recolhe pra sobrar mais espaço na tela.", para: "todos" },
     { ic: I.trend, t: "Painel de Vendas", d: "Veja na hora se está acima do ritmo da meta, quanto precisa vender por dia e qual foi o melhor dia do mês.", para: "comercial", se: pode.vendas },
     { ic: I.user, t: "Ficha do lead na conversa", d: "Clique na foto ou no nome do contato e veja etapa, tarefas e anotações sem sair do chat.", para: "comercial", se: pode.caixa && pode.crm },
     { ic: I.raio, t: "Respostas rápidas", d: "Na caixa de mensagem, digite a barra e escolha um texto pronto. O nome do cliente entra sozinho.", para: "comercial", se: pode.caixa, teclas: ["/"] },
@@ -302,9 +315,9 @@ function Novidades({ user, perfil, pode, ehMac, onClose, soNovos = false }) {
         <div className="nov" role="dialog" aria-modal="true" aria-labelledby="nov-tit">
           <div className="nov-topo">
             <button type="button" className="nov-x" onClick={onClose} aria-label="Fechar"><I.x className="ico" /></button>
-            <span className="nov-selo"><I.brilho className="ico" /> Novidades · versão 2.7</span>
-            <h2 id="nov-tit">{soNovos ? "Agora você vê quanto custa cada disparo" : "O sistema ficou de cara nova"}</h2>
-            <p>{nome ? "Oi, " + nome + "! " : ""}{soNovos ? "Com o custo na mão, fica fácil escolher os disparos que mais trazem resposta. Veja o que mudou:" : "Separamos o que mudou pra deixar o seu dia mais fácil e as vendas mais rápidas."}</p>
+            <span className="nov-selo"><I.brilho className="ico" /> Novidades · versão 3.3</span>
+            <h2 id="nov-tit">{soNovos ? (perfil === "gerente" ? "Você escolhe o cérebro da IA" : "CRM mais leve e de cara nova") : "O sistema ficou de cara nova"}</h2>
+            <p>{nome ? "Oi, " + nome + "! " : ""}{soNovos ? (perfil === "gerente" ? "Agora dá pra escolher qual IA trabalha, pedir uma análise completa do comercial e decidir o que cada vendedor vê. Veja o que mudou:" : "Cores novas, Pipeline mais rápido e a Caixa de entrada organizada em abas. Veja o que mudou:") : "Separamos o que mudou pra deixar o seu dia mais fácil e as vendas mais rápidas."}</p>
           </div>
           <div className="nov-grade">
             {lista.map((it, i) => (
@@ -319,7 +332,7 @@ function Novidades({ user, perfil, pode, ehMac, onClose, soNovos = false }) {
             ))}
           </div>
           <div className="nov-pe">
-            <span>Pra ver de novo, clique em <b>v2.7</b> no rodapé do menu.</span>
+            <span>Pra ver de novo, clique em <b>v3.3</b> no rodapé do menu.</span>
             <button type="button" className="btn btn-primary nov-btn" onClick={onClose}>{perfil === "suporte" ? "Entendi, vamos lá" : "Bora vender!"}</button>
           </div>
         </div>
@@ -335,6 +348,7 @@ export default function App() {
   const [modulos, setModulos] = useState(null);
   const [ehDono, setEhDono] = useState(false);
   const [acessoVend, setAcessoVend] = useState({});
+  const [telas, setTelas] = useState(null); // v3.3: telas que este usuário pode ver
   const [aviso, setAviso] = useState(null);
   useAtualizacaoSilenciosa();   // v2.2/v2.7.6: saiu versão nova? cada um se atualiza sozinho, sem aviso na tela
   const [novidades, setNovidades] = useState(false);
@@ -342,6 +356,7 @@ export default function App() {
   const carregarModulos = () => api.getModulos().then((r) => { setModulos(r.modulos); setEhDono(!!r.dono); }).catch(() => {});
   const carregarAcessoVend = () => api.ofAcessoVend().then((r) => setAcessoVend(r.acessoVend || {})).catch(() => {});
   useEffect(() => { if (user) api.aviso().then(setAviso).catch(() => {}); }, [user]);
+  useEffect(() => { if (user && !user.precisaOnboarding) api.minhasTelas().then((r) => setTelas(r.telas || null)).catch(() => {}); }, [user]);
   const [view, setView] = useState(() => {
     try { return localStorage.getItem("instructiva_view") || "whatsapp"; } catch (e) { return "whatsapp"; }
   });
@@ -418,7 +433,7 @@ export default function App() {
     carregarModulos(); carregarAcessoVend();
     // Reconsulta ao vivo: quando o dono libera/tira um acesso, aparece pra todo mundo
     // em poucos segundos, SEM precisar deslogar. Também atualiza ao voltar pra aba.
-    const t = setInterval(() => { if (document.hidden) return; carregarModulos(); carregarAcessoVend(); }, 15000);
+    const t = setInterval(() => { if (document.hidden) return; carregarModulos(); carregarAcessoVend(); if (user && user.role === "vendedor") api.minhasTelas().then((r) => setTelas(r.telas || null)).catch(() => {}); }, 15000);
     const aoVoltar = () => { if (!document.hidden) { carregarModulos(); carregarAcessoVend(); } };
     document.addEventListener("visibilitychange", aoVoltar);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", aoVoltar); };
@@ -430,10 +445,10 @@ export default function App() {
     vistaInicial.current = true;
     // valida a aba restaurada: se não for permitida pro perfil, cai numa aba segura
     const porRole = {
-      gerente: ["whatsapp", "disparo", "numeros", "crm", "baseleads", "agenda", "vendas", "desempenho", "analiseia", "solicitacoes", "config"],
+      gerente: ["whatsapp", "disparo", "numeros", "crm", "baseleads", "agenda", "vendas", "desempenho", "analiseia", "solicitacoes", "config", "treinarIA", "funilIA", "metricasIA", "cerebroIA"],
       suporte: ["solicitacoes", "config"],
     };
-    const permitidas = porRole[user.role] || ["whatsapp", "disparo", "minhasSolicitacoes", "config", "crm", "baseleads", "agenda", "vendas", "desempenho", "analiseia"];
+    const permitidas = porRole[user.role] || ["whatsapp", "disparo", "minhasSolicitacoes", "config", "crm", "baseleads", "agenda", "vendas", "desempenho", "analiseia", "funilIA"];
     if (retornoGoogle && user.role !== "suporte") { setView("agenda"); try { window.history.replaceState({}, "", "/"); } catch (_) {} return; }
     if (!permitidas.includes(view)) setView(user.role === "suporte" ? "solicitacoes" : "whatsapp");
   }, [user]);
@@ -486,7 +501,10 @@ export default function App() {
   const isVend = !isGer && !isSuporte;
   const ehLider = isVend && Array.isArray(user.lideradosIds) && user.lideradosIds.length > 0; // vendedor que lidera outros
   const mod = (k) => !modulos || modulos[k] !== false; // módulo ligado? (default ligado enquanto carrega)
-  const vendPode = (k) => !!(acessoVend && acessoVend[k] === true); // dono liberou essa tela pro vendedor?
+  // v3.3: o gerente escolhe as telas de cada vendedor (Configurações › Equipe & Acessos)
+  const padraoTela = { caixa: true, crm: !!(acessoVend && acessoVend.crm), funilIA: !!(acessoVend && acessoVend.crm), agenda: true, vendas: !!(acessoVend && acessoVend.vendas), desempenho: !(acessoVend && acessoVend.desempenhoOculto), disparo: true, analiseia: true };
+  const tela = (k) => isGer || (isVend && (telas ? !!telas[k] : !!padraoTela[k]));
+  const vendPode = (k) => tela(k);
   const badgeSol = minhasSol.filter((s) => s.status === "resolvida" && !s.resolvidoVisto).length;
   const titulos = {
     whatsapp: { t: "Caixa de entrada", s: "Suas conversas — não oficial e oficial, num só lugar" },
@@ -497,7 +515,8 @@ export default function App() {
     crm: { t: "Pipeline", s: "Funil de leads — arraste entre as etapas, atribua e acompanhe" },
     treinarIA: { t: "Treinar a IA", s: "Treinamento, base de conhecimento e dúvidas sem resposta" },
     funilIA: { t: "Pipeline da IA", s: "Quem respondeu aos disparos, do primeiro oi até a matrícula" },
-    metricasIA: { t: "Métricas da IA", s: "Funil, vendedores e custo da IA" },
+    metricasIA: { t: "Métricas da IA", s: "Funil, horários, objeções, vendedores e a análise completa feita pela IA" },
+    cerebroIA: { t: "Cérebro da IA", s: "Escolha qual inteligência conversa com os clientes e qual faz as análises" },
     agenda: { t: "Agenda", s: "Reuniões, ligações e visitas com os clientes — integrada ao Google Agenda" },
     vendas: { t: "Vendas", s: "Metas, ranking e todas as vendas do time" },
     desempenho: { t: "Desempenho", s: "Métricas e comissão de cada vendedor" },
@@ -511,19 +530,20 @@ export default function App() {
   // menu em grupos (só aparece o grupo que tiver pelo menos uma aba liberada pro perfil)
   const grupos = [
     { t: "Comercial", itens: [
-      (isGer || vendPode("crm")) && mod("crm") && { k: "crm", ic: I.pipe, label: "Pipeline", sub: true },
-      !isSuporte && mod("agenda") && { k: "agenda", ic: I.calendar, label: "Agenda" },
-      (isGer || vendPode("vendas")) && mod("vendas") && { k: "vendas", ic: I.trend, label: "Vendas" },
-      (isGer || (isVend && !(acessoVend && acessoVend.desempenhoOculto))) && mod("desempenho") && { k: "desempenho", ic: I.medal, label: "Desempenho" },
+      (tela("crm") || tela("funilIA")) && mod("crm") && { k: "crm", ic: I.pipe, label: "Pipeline", sub: true },
+      tela("agenda") && mod("agenda") && { k: "agenda", ic: I.calendar, label: "Agenda" },
+      tela("vendas") && mod("vendas") && { k: "vendas", ic: I.trend, label: "Vendas" },
+      tela("desempenho") && mod("desempenho") && { k: "desempenho", ic: I.medal, label: "Desempenho" },
     ] },
     { t: "Atendimento", itens: [
-      !isSuporte && mod("caixa") && { k: "whatsapp", ic: I.wa, label: "Caixa de entrada" },
-      (isGer || isVend) && mod("disparo") && { k: "disparo", ic: I.send, label: "Disparo" },
-      (isGer || isVend) && mod("caixa") && { k: "analiseia", ic: I.brilho, label: "Análise IA" },
+      tela("caixa") && mod("caixa") && { k: "whatsapp", ic: I.wa, label: "Caixa de entrada" },
+      tela("disparo") && mod("disparo") && { k: "disparo", ic: I.send, label: "Disparo" },
+      tela("analiseia") && mod("caixa") && { k: "analiseia", ic: I.brilho, label: "Análise IA" },
     ] },
     { t: "Inteligência", itens: [
       isGer && mod("disparo") && { k: "treinarIA", ic: I.spark, label: "Treinar a IA" },
       isGer && mod("disparo") && { k: "metricasIA", ic: I.trend, label: "Métricas da IA" },
+      isGer && mod("disparo") && { k: "cerebroIA", ic: I.cerebro, label: "Cérebro da IA" },
     ] },
     { t: "Gestão", itens: [
       isGer && mod("numeros") && { k: "numeros", ic: I.celular, label: "Números" },
@@ -533,6 +553,10 @@ export default function App() {
     ] },
   ].map((g) => ({ ...g, itens: g.itens.filter(Boolean) })).filter((g) => g.itens.length);
   const grupoAtual = (grupos.find((g) => g.itens.some((it) => it.k === view)) || {}).t || "";
+  // v3.3: se a tela aberta deixou de ser liberada (ou nunca foi), volta pra primeira liberada
+  const viewsLiberadas = new Set(grupos.flatMap((g) => g.itens.map((it) => it.k)).concat(tela("funilIA") && mod("crm") ? ["funilIA"] : []));
+  const viewOk = !modulos || (!isGer && !telas) || viewsLiberadas.has(view) || view === "engenharia" || view === "baseleads";
+  const primeiraView = (grupos[0] && grupos[0].itens[0] && grupos[0].itens[0].k) || "config";
   const tit = view === "crm"
     ? { t: "Pipeline" + ((pipelines.find((p) => p.id === pipelineAtual) || {}).nome ? " · " + (pipelines.find((p) => p.id === pipelineAtual) || {}).nome : ""), s: titulos.crm.s }
     : (titulos[view] || { t: "", s: "" });
@@ -550,11 +574,12 @@ export default function App() {
     ? ({ toledo: "Toledo", jesuitas: "Jesuítas" }[unidade] || unidade.charAt(0).toUpperCase() + unidade.slice(1))
     : "";
 
-  const podeAgenda = !isSuporte && mod("agenda");
+  const podeAgenda = tela("agenda") && mod("agenda");
   return (
     <AppCtx.Provider value={{ podeAgenda }}>
     <div className={"shell" + (menuRecolhido ? " menu-recolhido" : "")}>
       {!novidades && <RecadoDoDia />}
+      {!viewOk && <CorrigeView para={view === "crm" && tela("funilIA") ? "funilIA" : viewsLiberadas.has("whatsapp") ? "whatsapp" : primeiraView} setView={setView} />}
       {!isSuporte && <AvisosIA onAbrir={(chatId) => { setWaTarget({ chatId, numero: String(chatId).split("::").pop(), canal: "oficial" }); setView("whatsapp"); }} />}
       {podeAgenda && view !== "agenda" && <LembreteAgenda onAbrirAgenda={() => setView("agenda")} />}
       <aside className="sidebar">
@@ -602,7 +627,7 @@ export default function App() {
             </div>
             <button className="side-sair" onClick={logout} title="Sair" aria-label="Sair"><I.out className="ico" /></button>
           </div>
-          <button type="button" className="side-versao" onClick={() => { setNovidadesSoNovos(false); setNovidades(true); }} title="Ver as novidades desta versão">v2.7 · novidades</button>
+          <button type="button" className="side-versao" onClick={() => { setNovidadesSoNovos(false); setNovidades(true); }} title="Ver as novidades desta versão">v3.3 · novidades</button>
         </div>
       </aside>
 
@@ -630,12 +655,13 @@ export default function App() {
         )}
         <div className={"content" + (view === "whatsapp" ? " cheia" : view === "treinarIA" || view === "funilIA" ? " clara" : "")}>
           {view !== "whatsapp" && <LembreteFoto user={user} setUser={setUser} showToast={showToast} />}
-          {view === "whatsapp" && !isSuporte && mod("caixa") && <WhatsApp user={user} showToast={showToast} target={waTarget} onTargetUsed={() => setWaTarget(null)} recarregarSol={carregarMinhasSol} onAbrirLead={(isGer || vendPode("crm")) && mod("crm") ? (id) => { setCrmAbrir(id); setView("crm"); } : null} />}
+          {view === "whatsapp" && tela("caixa") && mod("caixa") && <WhatsApp user={user} showToast={showToast} target={waTarget} onTargetUsed={() => setWaTarget(null)} recarregarSol={carregarMinhasSol} onAbrirLead={(isGer || vendPode("crm")) && mod("crm") ? (id) => { setCrmAbrir(id); setView("crm"); } : null} />}
           {view === "treinarIA" && isGer && <ClaraFrame rota="/" onAbrir={abrirDoClara} />}
-          {view === "funilIA" && <ClaraFrame rota="/funil" onAbrir={abrirDoClara} />}
-          {view === "metricasIA" && isGer && <div className="eng"><MetricasEng /></div>}
+          {view === "funilIA" && tela("funilIA") && <ClaraFrame rota="/funil" onAbrir={abrirDoClara} />}
+          {view === "metricasIA" && isGer && <Suspense fallback={<Carregando />}><MetricasIA showToast={showToast} onCerebro={() => setView("cerebroIA")} /></Suspense>}
+          {view === "cerebroIA" && isGer && <Suspense fallback={<Carregando />}><CerebroIA showToast={showToast} /></Suspense>}
           {passagemIA && <ModalPassagemIA onClose={() => setPassagemIA(false)} showToast={showToast} />}
-          {view === "disparo" && (isGer || isVend) && mod("disparo") && <OficialDisparo isGer={isGer} showToast={showToast} preset={disparoPreset} onPresetUsado={() => setDisparoPreset(null)} />}
+          {view === "disparo" && tela("disparo") && mod("disparo") && <OficialDisparo isGer={isGer} showToast={showToast} preset={disparoPreset} onPresetUsado={() => setDisparoPreset(null)} />}
           {view === "numeros" && isGer && mod("numeros") && <OficialNumeros showToast={showToast} />}
           {view === "vendas" && (isGer || vendPode("vendas")) && mod("vendas") && <PainelVendas showToast={showToast} isGer={isGer} ehLider={ehLider} />}
           {view === "agenda" && podeAgenda && (
@@ -645,8 +671,8 @@ export default function App() {
               onAbrirConversa={mod("caixa") ? (tel, nome) => { setWaTarget({ numero: tel, canal: "oficial", nome }); setView("whatsapp"); } : null} />
           )}
           {view === "crm" && (isGer || vendPode("crm")) && mod("crm") && <OficialCRM key={pipelineAtual} pipelineId={pipelineAtual} pipelineNome={(pipelines.find((p) => p.id === pipelineAtual) || {}).nome} showToast={showToast} isGer={isGer} abrirLeadId={crmAbrir} onLeadAberto={() => setCrmAbrir(null)} onAbrirWhats={(tel, canal, nome) => { setWaTarget({ numero: tel, canal, nome }); setView("whatsapp"); }} onDisparar={(preset) => { setDisparoPreset(preset); setView("disparo"); }} />}
-          {view === "desempenho" && (isGer || (isVend && !(acessoVend && acessoVend.desempenhoOculto))) && mod("desempenho") && <Desempenho showToast={showToast} isGer={isGer} ehLider={ehLider} />}
-          {view === "analiseia" && (isGer || isVend) && mod("caixa") && <AnaliseIAVendedor showToast={showToast} isGer={isGer} />}
+          {view === "desempenho" && tela("desempenho") && mod("desempenho") && <Desempenho showToast={showToast} isGer={isGer} ehLider={ehLider} />}
+          {view === "analiseia" && tela("analiseia") && mod("caixa") && <AnaliseIAVendedor showToast={showToast} isGer={isGer} />}
           {view === "minhasSolicitacoes" && !isGer && !isSuporte && <PaginaMinhasSolicitacoes itens={minhasSol} recarregar={carregarMinhasSol} showToast={showToast} />}
           {view === "solicitacoes" && (isGer || isSuporte) && <PaginaSolicitacoes showToast={showToast} readonly={isGer} />}
           {view === "config" && <Config user={user} setUser={setUser} showToast={showToast} isGer={isGer} ehDono={ehDono} modulos={modulos} onModulosSalvo={carregarModulos} />}
@@ -666,7 +692,7 @@ export default function App() {
       )}
       {novidades && (
         <Novidades user={user} perfil={isGer ? "gerente" : isSuporte ? "suporte" : "vendedor"} ehMac={ehMac} onClose={fecharNovidades} soNovos={novidadesSoNovos}
-          pode={{ agenda: podeAgenda, disparo: (isGer || isVend) && mod("disparo"), vendas: (isGer || vendPode("vendas")) && mod("vendas"), crm: (isGer || vendPode("crm")) && mod("crm"), caixa: !isSuporte && mod("caixa") }} />
+          pode={{ agenda: podeAgenda, disparo: tela("disparo") && mod("disparo"), vendas: tela("vendas") && mod("vendas"), crm: tela("crm") && mod("crm"), caixa: tela("caixa") && mod("caixa") }} />
       )}
       {toast && (() => {
         // v2.1: aviso com ícone e cor (✓ deu certo, ✗ deu errado, resto = informação)
@@ -811,6 +837,11 @@ function NavBtn({ ic: Ico, label, active, onClick, badge }) {
 }
 
 /* v3.2: Pipeline com submenu (como na Clint): cada pipeline com renomear e apagar, e "+ Novo pipeline" */
+function CorrigeView({ para, setView }) {
+  useEffect(() => { setView(para); }, [para]);
+  return null;
+}
+
 function NavPipelines({ ic: Ico, label, pipelines, setPipelines, atual, isGer, showToast, onAbrir }) {
   const [aberto, setAberto] = useState(() => { try { return localStorage.getItem("instructiva_menu_pipelines") !== "fechado"; } catch (_) { return true; } });
   const [menu, setMenu] = useState(null);         // id com o menu "⋯" aberto
@@ -1042,6 +1073,72 @@ function Onboarding({ user, onDone, unidade }) {
   );
 }
 
+/* v3.3 · o gerente escolhe as telas que cada vendedor vê */
+function TelasVendedores({ showToast }) {
+  const [d, setD] = useState(null);
+  const [salvando, setSalvando] = useState("");
+  const carregar = () => api.telasVendedores().then(setD).catch((e) => showToast("✗ " + e.message));
+  useEffect(() => { carregar(); }, []);
+  if (!d) return <div className="panel" style={{ marginTop: 16, padding: 24, textAlign: "center" }}><span className="spin" /></div>;
+  async function trocar(v, k) {
+    const valor = !v.telas[k];
+    setD((x) => ({ ...x, vendedores: x.vendedores.map((y) => (y.id === v.id ? { ...y, telas: { ...y.telas, [k]: valor }, personalizado: true } : y)) }));
+    setSalvando(v.id + k);
+    try { const r = await api.salvarTelasVendedor(v.id, { [k]: valor }); setD((x) => ({ ...x, vendedores: x.vendedores.map((y) => (y.id === v.id ? { ...y, ...r } : y)) })); }
+    catch (e) { showToast("✗ " + e.message); carregar(); }
+    finally { setSalvando(""); }
+  }
+  async function todos(k) {
+    const valor = !d.vendedores.every((v) => v.telas[k]);
+    const nome = (d.lista.find((t) => t.k === k) || {}).nome;
+    try { await api.salvarTelaTodos(k, valor); showToast((valor ? "✓ " + nome + " liberado" : "✓ " + nome + " escondido") + " pra todos os vendedores"); carregar(); }
+    catch (e) { showToast("✗ " + e.message); }
+  }
+  async function padrao(v) {
+    try { const r = await api.salvarTelasVendedor(v.id, { __padrao: true }); setD((x) => ({ ...x, vendedores: x.vendedores.map((y) => (y.id === v.id ? { ...y, ...r } : y)) })); showToast("✓ " + v.nome.split(" ")[0] + " voltou ao padrão"); }
+    catch (e) { showToast("✗ " + e.message); }
+  }
+  return (
+    <div className="panel telas-vend">
+      <div className="panel-h">
+        <h3>Telas de cada vendedor<span className="panel-sub">marque o que cada um enxerga no menu. Vale na hora, sem precisar sair e entrar.</span></h3>
+      </div>
+      {d.vendedores.length === 0 ? <div style={{ padding: 20, color: "var(--muted)" }}>Nenhum vendedor ativo.</div> : (
+        <div className="telas-vend-wrap">
+          <table className="telas-vend-tab">
+            <thead>
+              <tr>
+                <th className="nm">Vendedor</th>
+                {d.lista.map((t) => (
+                  <th key={t.k} title={t.desc}>
+                    <span>{t.nome}</span>
+                    <button type="button" className="telas-todos" onClick={() => todos(t.k)} title={"Liga ou desliga " + t.nome + " pra todos"}>todos</button>
+                  </th>
+                ))}
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {d.vendedores.map((v) => (
+                <tr key={v.id}>
+                  <td className="nm"><Avatar nome={v.nome} foto={v.foto} size={28} /><span>{v.nome}</span></td>
+                  {d.lista.map((t) => (
+                    <td key={t.k}>
+                      <button type="button" className={"sw sw-sm" + (v.telas[t.k] ? " on" : "")} disabled={salvando === v.id + t.k} onClick={() => trocar(v, t.k)} aria-label={t.nome + " para " + v.nome} title={(v.telas[t.k] ? "Vê " : "Não vê ") + t.nome}><span className="sw-dot" /></button>
+                    </td>
+                  ))}
+                  <td>{v.personalizado && <button type="button" className="telas-padrao" onClick={() => padrao(v)} title="Volta às telas padrão">padrão</button>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="telas-vend-obs">Configurações fica sempre liberada. No Pipeline e na Caixa de entrada o vendedor continua vendo só os leads e conversas dele. Criar, renomear ou apagar pipeline e coluna é só do gerente.</div>
+    </div>
+  );
+}
+
 function Equipe({ showToast, meId }) {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1094,6 +1191,8 @@ function Equipe({ showToast, meId }) {
           </div>
         ))}
       </div>
+
+      <TelasVendedores showToast={showToast} />
 
       {editing && (
         <UserForm
@@ -1188,14 +1287,14 @@ function UserForm({ user, todosUsuarios, onClose, onSaved }) {
               <label>Líder de equipe <span style={{ color: "var(--faint)", fontWeight: 400 }}>— escolha os vendedores que ele também cuida (vê e mexe nas conversas, vendas e pipeline deles)</span></label>
               <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 190, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 10, padding: 8, marginTop: 4 }}>
                 {outrosVend.map((v) => (
-                  <label key={v.id} style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 14, cursor: "pointer", padding: "5px 6px", borderRadius: 8, background: f.lideradosIds.includes(v.id) ? "rgba(37,160,107,.08)" : "transparent" }}>
+                  <label key={v.id} style={{ display: "flex", alignItems: "center", gap: 9, fontSize: 14, cursor: "pointer", padding: "5px 6px", borderRadius: 8, background: f.lideradosIds.includes(v.id) ? "rgba(91, 33, 182,.08)" : "transparent" }}>
                     <input type="checkbox" checked={f.lideradosIds.includes(v.id)} onChange={() => toggleLiderado(v.id)} style={{ width: 16, height: 16 }} />
                     <span>{v.nome}</span>
                   </label>
                 ))}
               </div>
               {f.lideradosIds.length > 0 && (
-                <div style={{ fontSize: 12.5, color: "var(--of-green-d, #16a34a)", marginTop: 6, fontWeight: 600 }}>
+                <div style={{ fontSize: 12.5, color: "var(--of-green-d, #7c3aed)", marginTop: 6, fontWeight: 600 }}>
                   Cuida de {f.lideradosIds.length} vendedor{f.lideradosIds.length > 1 ? "es" : ""}.
                 </div>
               )}
@@ -2290,7 +2389,7 @@ function LimitesVendedores({ showToast }) {
                     <div style={{ minWidth: 150, fontWeight: 600 }}>👤 {v.nome}</div>
                     <div style={{ fontSize: 13, color: noLimite ? "#dc2626" : "var(--muted)" }}>
                       Hoje: <b style={{ color: noLimite ? "#dc2626" : "var(--txt,#111)" }}>{v.usado}</b> / {v.limite}
-                      {v.bonus > 0 && <span style={{ color: "#16a34a" }}> (inclui +{v.bonus} liberado)</span>}
+                      {v.bonus > 0 && <span style={{ color: "#7c3aed" }}> (inclui +{v.bonus} liberado)</span>}
                       {noLimite && <b> · no limite</b>}
                     </div>
                     <div style={{ marginLeft: "auto", display: "flex", gap: 6, alignItems: "center" }}>
@@ -3707,7 +3806,7 @@ function ModalImportar({ etapas, onClose, onDone, showToast }) {
 // Gerenciador de colunas do Pipeline (criar, renomear, mudar cor, apagar)
 // v2.1 — editor de colunas do Pipeline: arrastar pra ordenar, cores prontas, renomear na hora,
 // contagem de leads e escolha de pra onde vão os leads quando uma coluna é apagada.
-const CORES_COLUNA = ["#8b5cf6", "#6366f1", "#3b82f6", "#0ea5e9", "#14b8a6", "#22c55e", "#84cc16", "#eab308", "#f59e0b", "#f97316", "#ef4444", "#ec4899", "#64748b"];
+const CORES_COLUNA = ["#8b5cf6", "#6366f1", "#3b82f6", "#0ea5e9", "#8b5cf6", "#a855f7", "#d946ef", "#eab308", "#f59e0b", "#f97316", "#ef4444", "#ec4899", "#64748b"];
 function ModalColunas({ etapas, leads = [], onClose, onChanged, showToast }) {
   const [lista, setLista] = useState(etapas);
   const [novoNome, setNovoNome] = useState("");
@@ -5060,7 +5159,7 @@ function ModalVendasPeriodo({ isGer = true, onClose, showToast }) {
                 </div>
                 <div style={{ flex: 1, background: "var(--surface-2)", borderRadius: 12, padding: "12px 14px" }}>
                   <div style={{ fontSize: 11, color: "var(--faint)", fontWeight: 700, textTransform: "uppercase" }}>Receita total</div>
-                  <div style={{ fontSize: 22, fontWeight: 800, color: "#16a34a" }}>{money(res.totalReceita)}</div>
+                  <div style={{ fontSize: 22, fontWeight: 800, color: "#7c3aed" }}>{money(res.totalReceita)}</div>
                 </div>
               </div>
               <div style={{ border: "1px solid var(--line)", borderRadius: 12, overflow: "hidden" }}>
@@ -5075,7 +5174,7 @@ function ModalVendasPeriodo({ isGer = true, onClose, showToast }) {
                       <span style={{ fontSize: 12, fontWeight: 700, color: "var(--faint)", width: 18 }}>{i + 1}º</span>{l.nome}
                     </span>
                     <span style={{ width: 90, textAlign: "center", fontSize: 15, fontWeight: 700, color: "var(--text)" }}>{l.qtd}</span>
-                    <span style={{ width: 130, textAlign: "right", fontSize: 14, fontWeight: 700, color: "#16a34a" }}>{money(l.receita)}</span>
+                    <span style={{ width: 130, textAlign: "right", fontSize: 14, fontWeight: 700, color: "#7c3aed" }}>{money(l.receita)}</span>
                   </div>
                 ))}
               </div>
@@ -5552,7 +5651,7 @@ function PainelVendas({ showToast, isGer = true, ehLider = false }) {
 
       let html = '<div style="font-family:\'Segoe UI\',Roboto,Arial,sans-serif; color:#1f2430; padding:0; background:#fff; width:760px;">';
       // Cabeçalho
-      html += '<div style="background:linear-gradient(135deg,#0f5132,#25A06B); border-radius:14px; padding:22px 26px; color:#fff; margin-bottom:20px;">';
+      html += '<div style="background:linear-gradient(135deg,#2e1065,#5b21b6); border-radius:14px; padding:22px 26px; color:#fff; margin-bottom:20px;">';
       html += '<div style="display:flex; align-items:center; justify-content:space-between;">';
       html += '<div style="font-size:24px; font-weight:800; letter-spacing:-.02em;">instructiva</div>';
       html += '<div style="font-size:11px; opacity:.85;">Emitido em ' + esc(new Date().toLocaleString("pt-BR")) + '</div></div>';
@@ -5571,22 +5670,22 @@ function PainelVendas({ showToast, isGer = true, ehLider = false }) {
         const pct = Math.round((tot / maxV) * 100);
         html += '<div style="margin-bottom:10px;">';
         html += '<div style="display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:4px;"><span style="font-weight:700; color:#1f2430;">' + esc(nome) + '</span><span style="color:#67707e;">' + vs.length + ' venda(s) · <b style="color:#1f2430;">' + dinBR(tot) + '</b></span></div>';
-        html += '<div style="height:8px; background:#eef1f4; border-radius:6px; overflow:hidden;"><div style="height:100%; width:' + pct + '%; background:linear-gradient(90deg,#25A06B,#34c47f); border-radius:6px;"></div></div>';
+        html += '<div style="height:8px; background:#eef1f4; border-radius:6px; overflow:hidden;"><div style="height:100%; width:' + pct + '%; background:linear-gradient(90deg,#5b21b6,#6d28d9); border-radius:6px;"></div></div>';
         html += '</div>';
       }
       // Detalhe por vendedor — cada venda num cartão (mostra tudo, sem cortar)
       for (const nome of nomes) {
         const vs = porVend[nome].slice().sort((a, b) => new Date(b.data) - new Date(a.data));
         const tot = vs.reduce((s, v) => s + Number(v.valor || 0), 0);
-        html += '<div style="margin-top:26px; padding-bottom:8px; border-bottom:2px solid #25A06B; page-break-after:avoid;"><span style="font-size:16px; font-weight:800; color:#0f5132;">' + esc(nome) + '</span> <span style="font-size:12.5px; color:#67707e;">· ' + vs.length + ' venda(s) · ' + dinBR(tot) + '</span></div>';
+        html += '<div style="margin-top:26px; padding-bottom:8px; border-bottom:2px solid #5b21b6; page-break-after:avoid;"><span style="font-size:16px; font-weight:800; color:#2e1065;">' + esc(nome) + '</span> <span style="font-size:12.5px; color:#67707e;">· ' + vs.length + ' venda(s) · ' + dinBR(tot) + '</span></div>';
         for (const v of vs) {
           html += '<div style="border:1px solid #e6eaef; border-radius:12px; padding:12px 15px; margin-top:10px; page-break-inside:avoid;">';
           html += '<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">';
           html += '<div style="font-size:14px; font-weight:700; color:#1f2430;">' + esc(v.cliente || "—") + '</div>';
-          html += '<div style="text-align:right; white-space:nowrap;"><div style="font-size:15px; font-weight:800; color:#0f5132;">' + dinBR(v.valor) + '</div><div style="font-size:11px; color:#67707e;">recebido ' + dinBR(v.recebido) + '</div></div>';
+          html += '<div style="text-align:right; white-space:nowrap;"><div style="font-size:15px; font-weight:800; color:#2e1065;">' + dinBR(v.valor) + '</div><div style="font-size:11px; color:#67707e;">recebido ' + dinBR(v.recebido) + '</div></div>';
           html += '</div>';
           // linha de infos (curso, plataforma, data, código)
-          const chip = (t) => t ? '<span style="display:inline-block; background:#f0fdf4; color:#166534; border:1px solid #bbf7d0; border-radius:20px; padding:2px 10px; font-size:11px; font-weight:600; margin:6px 6px 0 0;">' + esc(t) + '</span>' : '';
+          const chip = (t) => t ? '<span style="display:inline-block; background:#f5f3ff; color:#5b21b6; border:1px solid #ddd6fe; border-radius:20px; padding:2px 10px; font-size:11px; font-weight:600; margin:6px 6px 0 0;">' + esc(t) + '</span>' : '';
           html += '<div style="margin-top:2px;">' + chip(cursoTxt(v)) + chip(v.plataforma) + chip(v.parcelas ? v.parcelas + "x" : "") + chip(dataBR(v.data)) + (v.codigo ? '<span style="display:inline-block; color:#67707e; font-size:11px; margin:6px 0 0 2px;">cód ' + esc(v.codigo) + '</span>' : '') + '</div>';
           // contato (email + telefone)
           if (v.email || v.telefone) {
@@ -6986,7 +7085,7 @@ function NotaIA({ nota, nome, ehTime, passos, analisadas }) {
   const st = (p) => p.status || p.nivel;
   const bons = (passos || []).filter((p) => st(p) === "ok" || st(p) === "bom").length;
   const ajustar = (passos || []).length - bons;
-  const cor = nivel === "verde" ? "#25d366" : nivel === "amarelo" ? "#f5b82e" : "#ff5a5f";
+  const cor = nivel === "verde" ? "#8b5cf6" : nivel === "amarelo" ? "#f5b82e" : "#ff5a5f";
   return (
     <div className={"iax-semaforo " + nivel} style={{ "--sc": cor }}>
       <div className="iax-sinal" role="img" aria-label={"Sinal " + nivel}>
@@ -7203,7 +7302,7 @@ function AnaliseIAVendedor({ showToast, isGer = true }) {
     <div style={{ maxWidth: 860, margin: "0 auto" }}>
       <div style={{ marginBottom: 14, display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         {isGer && (
-          <button className="btn" onClick={toggleUso} style={{ height: 38, whiteSpace: "nowrap", fontWeight: 600, border: "1px solid " + (verUso ? DES.green : DES.line), background: verUso ? "rgba(37,160,107,.08)" : "var(--card)", color: verUso ? DES.green : DES.ink }}>
+          <button className="btn" onClick={toggleUso} style={{ height: 38, whiteSpace: "nowrap", fontWeight: 600, border: "1px solid " + (verUso ? DES.green : DES.line), background: verUso ? "rgba(91, 33, 182,.08)" : "var(--card)", color: verUso ? DES.green : DES.ink }}>
             <I.users className="ico" style={{ width: 15, height: 15 }} /> Quem se autoavaliou
           </button>
         )}
@@ -7327,8 +7426,8 @@ function AnaliseIAVendedor({ showToast, isGer = true }) {
             {vendedores.map((v) => {
               const on = incluirVend ? incluirVend.has(v.id) : true;
               return (
-                <label key={v.id} style={{ display: "flex", alignItems: "center", gap: 9, padding: "8px 11px", borderRadius: 10, border: "1px solid " + (on ? DES.green : DES.line), background: on ? "rgba(37,160,107,.06)" : "var(--surface-2)", cursor: "pointer", fontSize: 13.5, color: DES.ink }}>
-                  <input type="checkbox" checked={on} onChange={() => toggleIncluir(v.id)} style={{ width: 16, height: 16, accentColor: "#25A06B", flexShrink: 0 }} />
+                <label key={v.id} style={{ display: "flex", alignItems: "center", gap: 9, padding: "8px 11px", borderRadius: 10, border: "1px solid " + (on ? DES.green : DES.line), background: on ? "rgba(91, 33, 182,.06)" : "var(--surface-2)", cursor: "pointer", fontSize: 13.5, color: DES.ink }}>
+                  <input type="checkbox" checked={on} onChange={() => toggleIncluir(v.id)} style={{ width: 16, height: 16, accentColor: "#5b21b6", flexShrink: 0 }} />
                   <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{v.nome}</span>
                 </label>
               );
@@ -7353,9 +7452,9 @@ function AnaliseIAVendedor({ showToast, isGer = true }) {
       )}
 
       <div id="relatorio-ia-print">
-        <div className="pdf-cabecalho" style={{ marginBottom: 18, paddingBottom: 14, borderBottom: "2px solid #25A06B" }}>
+        <div className="pdf-cabecalho" style={{ marginBottom: 18, paddingBottom: 14, borderBottom: "2px solid #5b21b6" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-            <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: "-.02em" }}><span style={{ color: "#111418" }}>instruct</span><span style={{ color: "#25A06B" }}>iva</span></div>
+            <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: "-.02em" }}><span style={{ color: "#111418" }}>instruct</span><span style={{ color: "#5b21b6" }}>iva</span></div>
             <div style={{ fontSize: 11, color: "#5b6472" }}>Emitido em {new Date().toLocaleString("pt-BR")}</div>
           </div>
           <div style={{ fontSize: 16, fontWeight: 700, color: "#111418", marginTop: 10 }}>Relatório da Análise IA{res && res._modo === "geral" ? " — Geral do time" : res && res._modo === "objecoes" ? " — Objeções (time)" : res && res._modo === "abordagem" ? " — Abordagem (time)" : " — Por vendedor"}</div>
@@ -7411,7 +7510,7 @@ function AnaliseIAVendedor({ showToast, isGer = true }) {
             </div>
           )}
           {Array.isArray(GERAL.focoProximo) && GERAL.focoProximo.length > 0 && (
-            <div style={{ background: "linear-gradient(135deg, rgba(37,160,107,.08), rgba(242,101,34,.06))", border: "1px solid " + DES.line, borderRadius: 14, padding: 18, marginBottom: 14 }}>
+            <div style={{ background: "linear-gradient(135deg, rgba(91, 33, 182,.08), rgba(242,101,34,.06))", border: "1px solid " + DES.line, borderRadius: 14, padding: 18, marginBottom: 14 }}>
               <div style={{ fontSize: 13.5, fontWeight: 700, color: DES.ink, marginBottom: 10, display: "flex", alignItems: "center", gap: 7 }}>🎯 Foco pro próximo período</div>
               <ul style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 8 }}>
                 {GERAL.focoProximo.map((t, i) => <li key={i} style={{ fontSize: 13.5, color: DES.ink, lineHeight: 1.55, fontWeight: 500 }}>{t}</li>)}
@@ -7643,7 +7742,7 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
       const linha = (rot, val) => `<tr><td style="padding:9px 4px;color:#5f6b7a;font-size:13px;border-bottom:1px solid #eef1f3">${rot}</td><td style="padding:9px 4px;text-align:right;font-weight:700;color:#0b1220;font-size:13px;border-bottom:1px solid #eef1f3">${val}</td></tr>`;
       const html = `<div style="width:720px;padding:30px;font-family:Inter,Arial,sans-serif;background:#fff;color:#0b1220">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #F26522;padding-bottom:14px;margin-bottom:18px">
-          <div><div style="font-size:22px;font-weight:800;letter-spacing:-.02em">instruct<span style="color:#16a34a">iva</span></div>
+          <div><div style="font-size:22px;font-weight:800;letter-spacing:-.02em">instruct<span style="color:#7c3aed">iva</span></div>
           <div style="font-size:15px;font-weight:700;margin-top:8px">Relatório de Desempenho</div></div>
           <div style="font-size:11px;color:#5f6b7a;text-align:right">Mês ${esc(mesLabel)}<br>Emitido em ${esc(new Date().toLocaleString("pt-BR"))}</div></div>
         <div style="background:#f4f6f8;border:1px solid #e6e8ee;border-radius:12px;padding:14px 16px;margin-bottom:18px">
@@ -7669,10 +7768,10 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
           ${linha("Comissão sobre as próprias vendas · " + pct(com.pct) + " sobre " + money(v.receita), money(com.valor))}
           ${linha("Liderança · " + pct(lid.pct) + " sobre " + money(lid.base) + " vendidos pelo time (sem as vendas dele)", money(lid.valor))}
         </table>` : ""}
-        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:14px;padding:18px 20px;display:flex;justify-content:space-between;align-items:center">
+        <div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:14px;padding:18px 20px;display:flex;justify-content:space-between;align-items:center">
           <div><div style="font-size:12px;color:#5f6b7a;font-weight:700;text-transform:uppercase;letter-spacing:.04em">Comissão a receber</div>
           <div style="font-size:12px;color:#5f6b7a;margin-top:3px">${ehTabela(v) ? "tabela" + ((com.premios || []).length ? " + prêmios semanais" : "") + (lid ? " + liderança" : "") : lid ? "própria + liderança" : pct(com.pct) + " sobre " + money(v.receita) + (com.regra === "gerente" ? " · gerente (1% fixo)" : "")}</div></div>
-          <div style="font-size:30px;font-weight:850;color:#16a34a;letter-spacing:-.02em">${money(aReceber(v))}</div>
+          <div style="font-size:30px;font-weight:850;color:#7c3aed;letter-spacing:-.02em">${money(aReceber(v))}</div>
         </div>
         <div style="text-align:center;color:#aab2bd;font-size:10px;margin-top:24px;border-top:1px solid #eee;padding-top:10px">Instructiva · Sistema Comercial — ${ehTabela(v) ? "comissão pela tabela (vendeu X no mês, recebe Y) + disputa semanal" : "comissão calculada pela Política Comercial (faturamento + conversão)"}</div>
       </div>`;
@@ -7710,17 +7809,17 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
       }).join("");
       const html = `<div style="width:760px;padding:30px;font-family:Inter,Arial,sans-serif;background:#fff;color:#0b1220">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #F26522;padding-bottom:14px;margin-bottom:18px">
-          <div><div style="font-size:22px;font-weight:800;letter-spacing:-.02em">instruct<span style="color:#16a34a">iva</span></div>
+          <div><div style="font-size:22px;font-weight:800;letter-spacing:-.02em">instruct<span style="color:#7c3aed">iva</span></div>
           <div style="font-size:15px;font-weight:700;margin-top:8px">Desempenho e comissões do time${gestao && gestao.unidade ? " · " + esc(gestao.unidade.charAt(0).toUpperCase() + gestao.unidade.slice(1)) : ""}</div></div>
           <div style="font-size:11px;color:#5f6b7a;text-align:right">Mês ${esc(mesLabel)}<br>Emitido em ${esc(new Date().toLocaleString("pt-BR"))}</div></div>
         <table style="width:100%;border-collapse:collapse;margin-bottom:16px">
           <thead><tr>${th("Nome")}${th("Receita", true)}${th("Conversão", true)}${th("Vendas", true)}${th(dados && dados.plano === "tabela" ? "Comissão" : "Comissão %", true)}${th("A receber", true)}</tr></thead>
           <tbody>${linhas}</tbody>
-          <tfoot><tr style="border-top:2px solid #e6e8ee">${td("<b>TOTAL</b>")}${td("<b>" + money(totReceita) + "</b>", true)}${td("", true)}${td("<b>" + totVendas + "</b>", true)}${td("", true)}${td("<b style='color:#16a34a'>" + money(totComissao) + "</b>", true)}</tr></tfoot>
+          <tfoot><tr style="border-top:2px solid #e6e8ee">${td("<b>TOTAL</b>")}${td("<b>" + money(totReceita) + "</b>", true)}${td("", true)}${td("<b>" + totVendas + "</b>", true)}${td("", true)}${td("<b style='color:#7c3aed'>" + money(totComissao) + "</b>", true)}</tr></tfoot>
         </table>
-        ${gestao ? `<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:14px;padding:18px 20px;display:flex;justify-content:space-between;align-items:center;text-transform:uppercase">
+        ${gestao ? `<div style="background:#f5f3ff;border:1px solid #ddd6fe;border-radius:14px;padding:18px 20px;display:flex;justify-content:space-between;align-items:center;text-transform:uppercase">
           <div style="font-weight:800;font-size:15px;letter-spacing:.02em;color:#0b1220">${esc(gestao.nome)} · 1% DAS VENDAS DA UNIDADE<div style="font-size:11px;font-weight:600;color:#5f6b7a;text-transform:none;margin-top:3px">1% de ${money(gestao.baseVendas)} vendidos pelos vendedores${gestao.unidade ? " em " + esc(gestao.unidade.charAt(0).toUpperCase() + gestao.unidade.slice(1)) : ""}</div></div>
-          <div style="font-weight:850;font-size:24px;color:#16a34a;letter-spacing:-.01em">${money(gestao.valor)}</div>
+          <div style="font-weight:850;font-size:24px;color:#7c3aed;letter-spacing:-.01em">${money(gestao.valor)}</div>
         </div>` : ""}
         <div style="text-align:center;color:#aab2bd;font-size:10px;margin-top:20px;border-top:1px solid #eee;padding-top:10px">Instructiva · Sistema Comercial — ${dados && dados.plano === "tabela" ? "comissão pela tabela (vendeu X no mês, recebe Y) + disputa semanal (1º, 2º e 3º de cada semana)" : "comissão pela Política Comercial (faturamento + conversão)"}${gestao ? " · gestão = 1% do total vendido pelos vendedores da unidade" : ""}${lista.some((v) => regraComDe(v) === "gerente") ? " · gerente = 1% fixo sobre as próprias vendas" : ""}${lideres.length ? " · líder = comissão de vendedor + " + lideres.map((v) => esc(v.nome.split(" ")[0]) + " " + pctf(v.comissao.lideranca.pct) + " de " + money(v.comissao.lideranca.base)).join(", ") + " vendidos pelo time (sem as vendas dele)" : ""}</div>
       </div>`;
@@ -7830,7 +7929,7 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
                 {top && <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 4, background: "linear-gradient(90deg,#f59e0b,#F26522)" }} />}
 
                 <div style={{ display: "flex", alignItems: "center", gap: 13, marginBottom: 18 }}>
-                  {v.foto ? <img src={v.foto} alt="" style={{ width: 46, height: 46, borderRadius: "50%", objectFit: "cover" }} /> : <div style={{ width: 46, height: 46, borderRadius: "50%", background: "linear-gradient(135deg,#F26522,#16a34a)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 18 }}>{(v.nome || "?").slice(0, 1).toUpperCase()}</div>}
+                  {v.foto ? <img src={v.foto} alt="" style={{ width: 46, height: 46, borderRadius: "50%", objectFit: "cover" }} /> : <div style={{ width: 46, height: 46, borderRadius: "50%", background: "linear-gradient(135deg,#F26522,#7c3aed)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 18 }}>{(v.nome || "?").slice(0, 1).toUpperCase()}</div>}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 700, fontSize: 16.5, color: DES.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{v.nome}{v.comissao && v.comissao.lideranca && <span className="of-vend-ger">Líder</span>}{v.oculto ? " · oculto" : ""}</div>
                     <div style={{ fontSize: 12.5, color: DES.mut, marginTop: 2 }}>{ehTabela(v) ? "Comissão pela tabela" : cargo.nome}</div>
@@ -7893,7 +7992,7 @@ function Desempenho({ showToast, isGer = true, ehLider = false }) {
             {gerVends.map((v) => (
               <div key={v.id} onClick={dados.souGerente ? () => setDetalheId(v.id) : undefined} style={{ background: "var(--card)", border: "1px solid " + DES.line, borderRadius: 20, padding: 24, cursor: dados.souGerente ? "pointer" : "default", opacity: v.oculto ? 0.5 : 1, boxShadow: "0 1px 2px rgba(15,23,42,.04)" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 13, marginBottom: 18 }}>
-                  {v.foto ? <img src={v.foto} alt="" style={{ width: 46, height: 46, borderRadius: "50%", objectFit: "cover" }} /> : <div style={{ width: 46, height: 46, borderRadius: "50%", background: "linear-gradient(135deg,#F26522,#16a34a)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 18 }}>{(v.nome || "?").slice(0, 1).toUpperCase()}</div>}
+                  {v.foto ? <img src={v.foto} alt="" style={{ width: 46, height: 46, borderRadius: "50%", objectFit: "cover" }} /> : <div style={{ width: 46, height: 46, borderRadius: "50%", background: "linear-gradient(135deg,#F26522,#7c3aed)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 18 }}>{(v.nome || "?").slice(0, 1).toUpperCase()}</div>}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 700, fontSize: 16.5, color: DES.ink, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{v.nome}<span className="of-vend-ger">Gerente</span>{v.oculto ? " · oculto" : ""}</div>
                     <div style={{ fontSize: 12.5, color: DES.mut, marginTop: 2 }}>{v.vendas} {v.vendas === 1 ? "venda" : "vendas"} no mês</div>
@@ -7976,7 +8075,7 @@ function DetalheVendedor({ v, dados, mes, isGer, showToast, onClose, onMudou, ca
       <div className="pop-sheet" style={{ maxWidth: 720, width: "94%", maxHeight: "92vh", overflowY: "auto", padding: 0 }}>
         <div style={{ padding: "22px 26px", borderBottom: "1px solid " + DES.line, display: "flex", alignItems: "center", justifyContent: "space-between", position: "sticky", top: 0, background: "var(--card)", zIndex: 2, borderRadius: "14px 14px 0 0" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-            {v.foto ? <img src={v.foto} alt="" style={{ width: 54, height: 54, borderRadius: "50%", objectFit: "cover" }} /> : <div style={{ width: 54, height: 54, borderRadius: "50%", background: "linear-gradient(135deg,#F26522,#16a34a)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 21 }}>{(v.nome || "?").slice(0, 1).toUpperCase()}</div>}
+            {v.foto ? <img src={v.foto} alt="" style={{ width: 54, height: 54, borderRadius: "50%", objectFit: "cover" }} /> : <div style={{ width: 54, height: 54, borderRadius: "50%", background: "linear-gradient(135deg,#F26522,#7c3aed)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 700, fontSize: 21 }}>{(v.nome || "?").slice(0, 1).toUpperCase()}</div>}
             <div>
               <div style={{ fontWeight: 700, fontSize: 18, color: DES.ink }}>{v.nome}</div>
               <div style={{ fontSize: 12.5, color: DES.mut, marginTop: 2 }}>{soGer ? "Gerente · 1% fixo sobre as próprias vendas" : tab ? "Comissão pela tabela" + (v.comissao && v.comissao.lideranca ? " · líder de vendas" : "") : cargo.nome + " · base " + fmtMoneyD(cargo.salario) + "/mês" + (v.comissao && v.comissao.lideranca ? " · líder de vendas" : "")}</div>
@@ -8234,7 +8333,36 @@ function OficialCRM({ showToast, isGer = true, onAbrirWhats, onDisparar, abrirLe
   const [novaNota, setNovaNota] = useState("");
   const mesmoDia = (ts, diaStr) => { if (!ts || !diaStr) return false; const d = new Date(ts); const dd = String(d.getFullYear()) + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); return dd === diaStr; };
 
-  const carregar = () => api.ofCRM().then((d) => { setEtapas(d.etapas || []); setLeads(d.leads || []); setVendedores(d.vendedores || []); setCrmVend(d.crmVendedores || []); }).catch((e) => showToast(e.message));
+  // v3.3: a 1ª vez baixa tudo; depois só o que mudou (o gerente não baixa 30 mil leads a cada mexida).
+  // Conferência: se a conta de leads não bate com a do servidor, ou passaram 5 min, baixa tudo de novo.
+  const leadsRef = useRef(leads); leadsRef.current = leads;
+  const syncCrm = useRef({ maxAt: 0, cheioEm: 0 });
+  const maxAtDe = (ls) => { let m = 0; for (const l of ls) if ((l.atualizadoEm || 0) > m) m = l.atualizadoEm; return m; };
+  const aplicarBase = (d) => { setEtapas(d.etapas || []); if (d.vendedores) setVendedores(d.vendedores); setCrmVend(d.crmVendedores || []); };
+  const carregarTudo = () => api.ofCRM().then((d) => { aplicarBase(d); setLeads(d.leads || []); syncCrm.current = { maxAt: maxAtDe(d.leads || []), cheioEm: Date.now() }; }).catch((e) => showToast(e.message));
+  const carregar = async () => {
+    const s = syncCrm.current;
+    if (!s.maxAt || Date.now() - s.cheioEm > 5 * 60000) return carregarTudo();
+    try {
+      const d = await api.ofCRMDesde(s.maxAt);
+      if (!d) return carregarTudo();
+      // servidor com o Pipeline rápido desligado devolve a lista inteira: usa ela mesma (sem pedir de novo)
+      if (!d.incremental) { aplicarBase(d); leadsRef.current = d.leads || []; setLeads(d.leads || []); syncCrm.current = { maxAt: maxAtDe(d.leads || []), cheioEm: Date.now() }; return; }
+      aplicarBase(d);
+      const fora = new Set(d.fora || []);
+      const novos = new Map((d.leads || []).map((l) => [l.id, l]));
+      if (fora.size || novos.size) {
+        const ja = new Set(), atual = [];
+        for (const l of leadsRef.current) { if (fora.has(l.id)) continue; ja.add(l.id); const n = novos.get(l.id); atual.push(n ? { ...l, ...n } : l); }
+        const inseridos = (d.leads || []).filter((l) => !ja.has(l.id));
+        const lista = inseridos.length ? inseridos.concat(atual) : atual;
+        leadsRef.current = lista;
+        setLeads(lista);
+        s.maxAt = Math.max(s.maxAt, maxAtDe(d.leads || []));
+      }
+      if (leadsRef.current.length !== d.total) return carregarTudo();
+    } catch (_) { return carregarTudo(); }
+  };
   // v2.5: a foto do vendedor vem uma vez só (lista de vendedores), não repetida em cada card
   const fotoVend = useMemo(() => { const m = {}; vendedores.forEach((v) => { m[v.id] = v.foto || ""; }); return m; }, [vendedores]);
   const { podeAgenda: podeAgendaCRM } = React.useContext(AppCtx);
@@ -8730,7 +8858,7 @@ function OficialCRM({ showToast, isGer = true, onAbrirWhats, onDisparar, abrirLe
               {etapas.map((e) => <option key={e.k} value={e.k}>{e.lb}</option>)}
             </select>
             {onDisparar && (
-              <button className="crm-lote-del" style={{ background: "#25A06B", color: "#fff", borderColor: "#25A06B" }} title="Disparar um template pros leads selecionados"
+              <button className="crm-lote-del" style={{ background: "#5b21b6", color: "#fff", borderColor: "#5b21b6" }} title="Disparar um template pros leads selecionados"
                 onClick={() => {
                   const sel = leads.filter((l) => marcados[l.id] && String(l.telefone || "").replace(/\D/g, "").length >= 10);
                   if (!sel.length) { showToast("Nenhum selecionado tem telefone válido"); return; }
@@ -8769,7 +8897,7 @@ function badgeQualidade(q) {
     return <span style={{ fontSize: 11.5, color: "var(--faint)" }}>⚪ Qualidade: sem dado ainda</span>;
   }
   const map = {
-    GREEN: { l: "Alta", c: "#059669", bg: "rgba(16,185,129,.13)", d: "#10b981" },
+    GREEN: { l: "Alta", c: "#7c3aed", bg: "rgba(139, 92, 246,.13)", d: "#8b5cf6" },
     YELLOW: { l: "Média", c: "#b45309", bg: "rgba(245,158,11,.15)", d: "#f59e0b" },
     RED: { l: "Baixa", c: "#dc2626", bg: "rgba(244,63,94,.12)", d: "#f43f5e" },
   };
@@ -8777,7 +8905,7 @@ function badgeQualidade(q) {
   const tierMap = { TIER_50: "50/dia", TIER_250: "250/dia", TIER_1K: "1 mil/dia", TIER_10K: "10 mil/dia", TIER_100K: "100 mil/dia", TIER_UNLIMITED: "ilimitado" };
   const tier = tierMap[q.tier] || (q.tier ? String(q.tier).replace("TIER_", "") : "");
   const rank = (r) => ({ GREEN: 3, YELLOW: 2, RED: 1 }[r] || 0);
-  const dir = q.anterior && q.anterior !== q.rating ? (rank(q.rating) > rank(q.anterior) ? { t: "subiu", c: "#059669" } : { t: "caiu", c: "#dc2626" }) : null;
+  const dir = q.anterior && q.anterior !== q.rating ? (rank(q.rating) > rank(q.anterior) ? { t: "subiu", c: "#7c3aed" } : { t: "caiu", c: "#dc2626" }) : null;
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 12 }}>
       <span style={{ display: "inline-flex", alignItems: "center", gap: 6, background: m.bg, color: m.c, fontWeight: 700, padding: "3px 10px", borderRadius: 20 }}>
@@ -8844,7 +8972,7 @@ function PainelAtende({ showToast }) {
       <div className="onum-webhook-body">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 6 }}>
           <b>📞 Atende Simples (ligações)</b>
-          <span style={{ background: cfg && cfg.ativo && configurado ? "#25A06B" : "#e5e7eb", color: cfg && cfg.ativo && configurado ? "#fff" : "#6b7280", borderRadius: 20, padding: "2px 12px", fontSize: 12, fontWeight: 700 }}>
+          <span style={{ background: cfg && cfg.ativo && configurado ? "#5b21b6" : "#e5e7eb", color: cfg && cfg.ativo && configurado ? "#fff" : "#6b7280", borderRadius: 20, padding: "2px 12px", fontSize: 12, fontWeight: 700 }}>
             {cfg && cfg.ativo && configurado ? "Ativo" : "Desligado"}
           </span>
         </div>
@@ -8871,7 +8999,7 @@ function PainelAtende({ showToast }) {
             {!diagLead.ok ? <div style={{ color: "#fca5a5" }}>Erro: {diagLead.erro}</div> : (
               <div style={{ lineHeight: 1.7 }}>
                 <div>Total de leads no sistema: <b style={{ color: "#fbbf24" }}>{diagLead.totalLeads}</b></div>
-                <div>Com data de criação: <b style={{ color: "#4ade80" }}>{diagLead.comCriadoEm}</b> · SEM data: <b style={{ color: "#fca5a5" }}>{diagLead.semCriadoEm}</b></div>
+                <div>Com data de criação: <b style={{ color: "#a78bfa" }}>{diagLead.comCriadoEm}</b> · SEM data: <b style={{ color: "#fca5a5" }}>{diagLead.semCriadoEm}</b></div>
                 <div>Mês atual: <b>{diagLead.mesAtual}</b></div>
                 <div style={{ marginTop: 8, color: "#38bdf8", fontWeight: 700 }}>Campos de data que os leads têm:</div>
                 <div>{Object.entries(diagLead.camposDeDataExistentes || {}).map(([k, v]) => k + ": " + v).join(" · ") || "nenhum"}</div>
@@ -8898,13 +9026,13 @@ function PainelAtende({ showToast }) {
               <div style={{ color: "#fca5a5" }}>Erro: {diag.erro || diag.motivo || "desconhecido"}</div>
             ) : (
               <div style={{ lineHeight: 1.7 }}>
-                <div>Integração ativa: <b style={{ color: diag.ativo ? "#4ade80" : "#fca5a5" }}>{String(diag.ativo)}</b> · token discador: <b>{String(diag.temDialerToken)}</b></div>
-                <div>Conexão com Atende (HTTP): <b style={{ color: diag.httpAtende === 200 ? "#4ade80" : "#fca5a5" }}>{diag.httpAtende}</b></div>
-                <div>Ligações encontradas (24h): <b style={{ color: diag.totalCDRs > 0 ? "#4ade80" : "#fca5a5" }}>{diag.totalCDRs}</b></div>
+                <div>Integração ativa: <b style={{ color: diag.ativo ? "#a78bfa" : "#fca5a5" }}>{String(diag.ativo)}</b> · token discador: <b>{String(diag.temDialerToken)}</b></div>
+                <div>Conexão com Atende (HTTP): <b style={{ color: diag.httpAtende === 200 ? "#a78bfa" : "#fca5a5" }}>{diag.httpAtende}</b></div>
+                <div>Ligações encontradas (24h): <b style={{ color: diag.totalCDRs > 0 ? "#a78bfa" : "#fca5a5" }}>{diag.totalCDRs}</b></div>
                 {diag.testeGravacao && (
                   <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid #334155" }}>
                     <div style={{ color: "#38bdf8", fontWeight: 700 }}>Teste da gravação (callid {diag.testeGravacao.callid}):</div>
-                    <div>has_audio: <b style={{ color: diag.testeGravacao.has_audio ? "#4ade80" : "#fca5a5" }}>{String(diag.testeGravacao.has_audio)}</b> · estado: <b>{String(diag.testeGravacao.audio_state)}</b></div>
+                    <div>has_audio: <b style={{ color: diag.testeGravacao.has_audio ? "#a78bfa" : "#fca5a5" }}>{String(diag.testeGravacao.has_audio)}</b> · estado: <b>{String(diag.testeGravacao.audio_state)}</b></div>
                     <div>tem URL pública: <b>{diag.testeGravacao.public_audio_url ? "sim" : "não"}</b></div>
                     {diag.testeGravacao.urlPublica_http && <div>baixar URL pública → HTTP <b>{diag.testeGravacao.urlPublica_http}</b>, tipo: <b>{diag.testeGravacao.urlPublica_contentType || "?"}</b></div>}
                     <div>API download → HTTP <b>{diag.testeGravacao.downloadApi_http}</b>, link: <b>{diag.testeGravacao.downloadApi_location || "não veio"}</b></div>
@@ -8916,7 +9044,7 @@ function PainelAtende({ showToast }) {
                   <div style={{ color: "#38bdf8", fontWeight: 700 }}>Webhooks recebidos (últimos):</div>
                   {(!diag.webhooksRecebidos || !diag.webhooksRecebidos.length)
                     ? <div style={{ color: "#fca5a5" }}>⚠️ Nenhum webhook recebido ainda. O Atende não está mandando os eventos pra este sistema (verificar a URL do webhook no Atende).</div>
-                    : diag.webhooksRecebidos.map((w, i) => <div key={i} style={{ marginTop: 3, color: w.casouChat ? "#4ade80" : "#fca5a5" }}>{new Date(w.ts).toLocaleTimeString("pt-BR")} · <b>{w.evento}</b> · callid {w.callid || "—"} · {w.dur}s · tel:{(w.nums || []).join("/") || "—"} · vend:{w.vendedor || "?"} · casou:<b>{String(w.casouChat)}</b>{w.fwd ? " · (repassado)" : ""}</div>)}
+                    : diag.webhooksRecebidos.map((w, i) => <div key={i} style={{ marginTop: 3, color: w.casouChat ? "#a78bfa" : "#fca5a5" }}>{new Date(w.ts).toLocaleTimeString("pt-BR")} · <b>{w.evento}</b> · callid {w.callid || "—"} · {w.dur}s · tel:{(w.nums || []).join("/") || "—"} · vend:{w.vendedor || "?"} · casou:<b>{String(w.casouChat)}</b>{w.fwd ? " · (repassado)" : ""}</div>)}
                 </div>
                 {diag.amostraCDRs && diag.amostraCDRs.length > 0 && (
                   <details style={{ marginTop: 8 }}>
@@ -8988,7 +9116,7 @@ function PainelAtende({ showToast }) {
                 <button className="btn" onClick={testarLigacao} disabled={testando}>{testando ? "Testando…" : "Testar"}</button>
               </div>
               {testeRes && (
-                <div style={{ marginTop: 10, padding: 10, borderRadius: 8, fontSize: 12.5, background: testeRes.ok ? "#ecfdf5" : "#fef2f2", border: "1px solid " + (testeRes.ok ? "#a7f3d0" : "#fecaca"), color: testeRes.ok ? "#065f46" : "#991b1b" }}>
+                <div style={{ marginTop: 10, padding: 10, borderRadius: 8, fontSize: 12.5, background: testeRes.ok ? "#f5f3ff" : "#fef2f2", border: "1px solid " + (testeRes.ok ? "#ddd6fe" : "#fecaca"), color: testeRes.ok ? "#5b21b6" : "#991b1b" }}>
                   <div style={{ fontWeight: 700, marginBottom: testeRes.resposta || testeRes.status ? 6 : 0 }}>{testeRes.diagnostico}</div>
                   {(testeRes.status || testeRes.resposta) && (
                     <details>
@@ -10021,7 +10149,7 @@ function FichaLead({ chatId, telefone, nome, isGer, foco, onFechar, onRegistrarV
    ============================================================ */
 const AppCtx = React.createContext({});
 const TIPOS_AGENDA = [
-  { k: "reuniao", lb: "Reunião", ic: "users", cor: "#059669", titulo: (n) => (n ? "Reunião com " + n : "Reunião") },
+  { k: "reuniao", lb: "Reunião", ic: "users", cor: "#7c3aed", titulo: (n) => (n ? "Reunião com " + n : "Reunião") },
   { k: "ligacao", lb: "Ligação", ic: "fone", cor: "#2563eb", titulo: (n) => (n ? "Ligar para " + n : "Ligação") },
   { k: "visita", lb: "Visita", ic: "user", cor: "#d97706", titulo: (n) => (n ? "Visita — " + n : "Visita") },
   { k: "aula", lb: "Aula / demonstração", ic: "play", cor: "#7c3aed", titulo: (n) => (n ? "Aula demonstrativa — " + n : "Aula demonstrativa") },
@@ -10950,17 +11078,17 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
         let txt;
         if (m.tipo && m.tipo !== "text" && m.arquivo) txt = `<i style="opacity:.7">${rotMidia(m.tipo)}</i>` + (m.content ? "<br>" + esc(m.content) : "");
         else txt = esc(m.content) || `<i style="opacity:.55">(sem texto)</i>`;
-        const tpl = m.template ? `<div style="font-size:10px;font-weight:700;color:${eu ? "#0a6b4a" : "#5f6b7a"};margin-bottom:3px">📤 Template</div>` : "";
+        const tpl = m.template ? `<div style="font-size:10px;font-weight:700;color:${eu ? "#2e1065" : "#5f6b7a"};margin-bottom:3px">📤 Template</div>` : "";
         corpo += `<div style="display:flex;justify-content:${eu ? "flex-end" : "flex-start"};margin:5px 0">
-          <div style="max-width:74%;background:${eu ? "#d7f5e6" : "#ffffff"};border:1px solid ${eu ? "#b6ead2" : "#e6e8ee"};border-radius:14px;${eu ? "border-top-right-radius:4px" : "border-top-left-radius:4px"};padding:9px 13px;font-size:13px;color:#0b1220;line-height:1.5">
+          <div style="max-width:74%;background:${eu ? "#ede9fe" : "#ffffff"};border:1px solid ${eu ? "#c4b5fd" : "#e6e8ee"};border-radius:14px;${eu ? "border-top-right-radius:4px" : "border-top-left-radius:4px"};padding:9px 13px;font-size:13px;color:#0b1220;line-height:1.5">
             ${tpl}${txt}<div style="font-size:9.5px;color:#8a94a2;margin-top:5px;text-align:right">${esc(fData(m.ts))}</div>
           </div></div>`;
       });
       if (!msgs.length) corpo = `<div style="text-align:center;color:#8a94a2;padding:34px">Nenhuma mensagem nesta conversa.</div>`;
       const canal = conversa.canal === "instagram" ? "Instagram Direct" : "WhatsApp";
       const html = `<div style="width:720px;padding:28px;font-family:Inter,Arial,sans-serif;background:#fff;color:#0b1220">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0d9f6e;padding-bottom:14px;margin-bottom:16px">
-          <div><div style="font-size:22px;font-weight:800;letter-spacing:-.02em">instruct<span style="color:#0d9f6e">iva</span></div>
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #4c1d95;padding-bottom:14px;margin-bottom:16px">
+          <div><div style="font-size:22px;font-weight:800;letter-spacing:-.02em">instruct<span style="color:#4c1d95">iva</span></div>
           <div style="font-size:15px;font-weight:700;margin-top:8px">Conversa de atendimento</div></div>
           <div style="font-size:11px;color:#5f6b7a;text-align:right">Exportado em<br>${esc(new Date().toLocaleString("pt-BR"))}</div></div>
         <div style="background:#f4f6f8;border:1px solid #e6e8ee;border-radius:12px;padding:13px 16px;margin-bottom:16px">
@@ -11680,7 +11808,7 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
                         </p>
                         <p style={{ fontSize: 12.5, color: "var(--muted)", margin: "0 0 16px", display: "flex", alignItems: "center", gap: 6 }}>
                           {voipStatus && voipStatus.disponivel === true
-                            ? <span style={{ color: "#059669", fontWeight: 600 }}>✓ Seu VoIP está disponível.</span>
+                            ? <span style={{ color: "#7c3aed", fontWeight: 600 }}>✓ Seu VoIP está disponível.</span>
                             : <>💡 Confira se você está logado e disponível no VoIP.</>}
                         </p>
                         <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
@@ -11695,11 +11823,11 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
                   <Portal>
                     <div style={{ position: "fixed", bottom: 24, right: 24, zIndex: 9999, width: 300, background: "var(--card, #fff)", borderRadius: 16, boxShadow: "0 12px 40px rgba(0,0,0,0.25)", border: "1px solid var(--line)", overflow: "hidden", animation: "slideUp 0.25s ease" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 16px" }}>
-                        <div style={{ width: 44, height: 44, borderRadius: "50%", background: "#25A06B", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, animation: "callPulse 1.4s ease-in-out infinite" }}>
+                        <div style={{ width: 44, height: 44, borderRadius: "50%", background: "#5b21b6", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, animation: "callPulse 1.4s ease-in-out infinite" }}>
                           <span style={{ fontSize: 20 }}>📞</span>
                         </div>
                         <div style={{ minWidth: 0, flex: 1 }}>
-                          <div style={{ fontSize: 11, color: "#25A06B", fontWeight: 700, letterSpacing: 0.4, textTransform: "uppercase" }}>Em ligação</div>
+                          <div style={{ fontSize: 11, color: "#5b21b6", fontWeight: 700, letterSpacing: 0.4, textTransform: "uppercase" }}>Em ligação</div>
                           <div style={{ fontSize: 14, fontWeight: 700, color: "var(--txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{chamada.nome}</div>
                         </div>
                         <div style={{ fontSize: 20, fontWeight: 800, fontVariantNumeric: "tabular-nums", color: "var(--txt)", flexShrink: 0 }}>{fmtTempo(cronometro)}</div>
@@ -11836,7 +11964,7 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
                   {orig && <span className="of-origem-tag" title="Lista / origem de captação">🎯 {orig}</span>}
                   {curso && <span className="of-origem-tag" title="Curso/treinamento de interesse">📘 {curso}</span>}
                   {tags.map((t, i) => <span key={i} className="of-origem-tag tag" title="Tag do lead">🏷️ {t}</span>)}
-                  {conversa.recorrenteLead && <span className="of-origem-tag" style={{ background: "#25A06B", color: "#fff", borderColor: "#25A06B" }} title="Este contato voltou por uma nova captação">🔁 Lead recorrente</span>}
+                  {conversa.recorrenteLead && <span className="of-origem-tag" style={{ background: "#5b21b6", color: "#fff", borderColor: "#5b21b6" }} title="Este contato voltou por uma nova captação">🔁 Lead recorrente</span>}
                 </div>
               );
             })()}
@@ -12490,11 +12618,11 @@ function WhatsApp({ user, showToast, target, onTargetUsed, recarregarSol, onAbri
                 m.tipo === "ligacao" && m.ligacao ? (
                   (() => { const naoAtend = m.ligacao.atendida === false && !m.ligacao.pendente; return (
                   <div key={i} className={"wa-bubble " + (m.role === "me" ? "me" : "them")} style={{ background: "transparent", boxShadow: "none", padding: 0 }}>
-                    <button onClick={() => abrirResumoLigacao(m.ligacao)} title="Ver detalhes da ligação" style={{ display: "flex", alignItems: "center", gap: 10, background: naoAtend ? "#fef2f2" : "#ecfdf3", border: "1px solid " + (naoAtend ? "#fecaca" : "#b7e4c7"), borderRadius: 12, padding: "10px 14px", cursor: "pointer", textAlign: "left", maxWidth: 300 }}>
-                      <div style={{ width: 34, height: 34, borderRadius: "50%", background: naoAtend ? "#fee2e2" : "#d1fae5", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><span style={{ fontSize: 16 }}>{naoAtend ? "📵" : "📞"}</span></div>
+                    <button onClick={() => abrirResumoLigacao(m.ligacao)} title="Ver detalhes da ligação" style={{ display: "flex", alignItems: "center", gap: 10, background: naoAtend ? "#fef2f2" : "#f5f3ff", border: "1px solid " + (naoAtend ? "#fecaca" : "#a78bfa"), borderRadius: 12, padding: "10px 14px", cursor: "pointer", textAlign: "left", maxWidth: 300 }}>
+                      <div style={{ width: 34, height: 34, borderRadius: "50%", background: naoAtend ? "#fee2e2" : "#ede9fe", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}><span style={{ fontSize: 16 }}>{naoAtend ? "📵" : "📞"}</span></div>
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 13.5, fontWeight: 700, color: naoAtend ? "#991b1b" : "#065f46" }}>Ligação de voz {m.ligacao.direcao === "entrante" ? "recebida" : ""}</div>
-                        <div style={{ fontSize: 12, color: naoAtend ? "#b91c1c" : "#047857" }}>
+                        <div style={{ fontSize: 13.5, fontWeight: 700, color: naoAtend ? "#991b1b" : "#5b21b6" }}>Ligação de voz {m.ligacao.direcao === "entrante" ? "recebida" : ""}</div>
+                        <div style={{ fontSize: 12, color: naoAtend ? "#b91c1c" : "#6d28d9" }}>
                           {m.ligacao.pendente ? "Chamando…" : naoAtend ? "Não atendida — tentativa de ligação" : m.ligacao.duracao ? "Duração: " + fmtTempo(m.ligacao.duracao) : "—"}
                           {" · "}{new Date(m.ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
                           {m.ligacao.resumoPronto ? " · 📝 resumo" : (!m.ligacao.pendente && !naoAtend && m.ligacao.audioUrl ? " · toque p/ resumo" : "")}
@@ -12631,7 +12759,7 @@ function WhatsApp({ user, showToast, target, onTargetUsed, recarregarSol, onAbri
                 Antes de ligar, confirme que você está logado no <a href="https://voip.atendesimples.com" target="_blank" rel="noreferrer" style={{ color: "var(--brand)", fontWeight: 600 }}>voip.atendesimples.com ↗</a> e disponível.
               </p>
               <p style={{ fontSize: 12.5, color: "var(--muted)", margin: "0 0 16px", display: "flex", alignItems: "center", gap: 6 }}>
-                {voipStatus && voipStatus.disponivel === true ? <span style={{ color: "#059669", fontWeight: 600 }}>✓ Seu VoIP está disponível.</span> : <>💡 Confira se você está logado e disponível no VoIP.</>}
+                {voipStatus && voipStatus.disponivel === true ? <span style={{ color: "#7c3aed", fontWeight: 600 }}>✓ Seu VoIP está disponível.</span> : <>💡 Confira se você está logado e disponível no VoIP.</>}
               </p>
               <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
                 <button className="btn" onClick={() => setConfirmarLig(false)}>Cancelar</button>
@@ -12645,8 +12773,8 @@ function WhatsApp({ user, showToast, target, onTargetUsed, recarregarSol, onAbri
         <Portal>
           <div style={{ position: "fixed", bottom: 24, right: 24, zIndex: 9999, width: 300, background: "var(--card, #fff)", borderRadius: 16, boxShadow: "0 12px 40px rgba(0,0,0,0.25)", border: "1px solid var(--line)", overflow: "hidden", animation: "slideUp 0.25s ease" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 16px" }}>
-              <div style={{ width: 44, height: 44, borderRadius: "50%", background: "#25A06B", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, animation: "callPulse 1.4s ease-in-out infinite" }}><span style={{ fontSize: 20 }}>📞</span></div>
-              <div style={{ minWidth: 0, flex: 1 }}><div style={{ fontSize: 11, color: "#25A06B", fontWeight: 700, letterSpacing: 0.4, textTransform: "uppercase" }}>Em ligação</div><div style={{ fontSize: 14, fontWeight: 700, color: "var(--txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{chamada.nome}</div></div>
+              <div style={{ width: 44, height: 44, borderRadius: "50%", background: "#5b21b6", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, animation: "callPulse 1.4s ease-in-out infinite" }}><span style={{ fontSize: 20 }}>📞</span></div>
+              <div style={{ minWidth: 0, flex: 1 }}><div style={{ fontSize: 11, color: "#5b21b6", fontWeight: 700, letterSpacing: 0.4, textTransform: "uppercase" }}>Em ligação</div><div style={{ fontSize: 14, fontWeight: 700, color: "var(--txt)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{chamada.nome}</div></div>
               <div style={{ fontSize: 20, fontWeight: 800, fontVariantNumeric: "tabular-nums", color: "var(--txt)", flexShrink: 0 }}>{fmtTempo(cronometro)}</div>
             </div>
             <button onClick={() => encerrarChamada()} style={{ width: "100%", border: "none", borderTop: "1px solid var(--line)", background: "transparent", color: "var(--muted)", fontWeight: 600, fontSize: 13, padding: "10px", cursor: "pointer" }}>Fechar (a ligação continua no seu ramal)</button>
@@ -13551,99 +13679,6 @@ function AvisosIA({ onAbrir }) {
         })}
       </div>
     </Portal>
-  );
-}
-
-function MetricasEng() {
-  const [d, setD] = useState(null);
-  const [dias, setDias] = useState(30);
-  const [camp, setCamp] = useState("");
-  useEffect(() => { setD(null); api.engMetricas(dias, camp).then(setD).catch(() => setD({ erro: true })); }, [dias, camp]);
-  if (!d) return <div className="panel" style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div>;
-  if (d.erro) return <div className="panel" style={{ padding: 24 }}>Não consegui carregar as métricas.</div>;
-  const f = d.funil;
-  const passos = [
-    ["Disparados", f.disparados, null],
-    ["Entregues", f.entregues, f.disparados],
-    ["Responderam", f.responderam, f.entregues || f.disparados],
-    ["Interessados", f.interessados, f.responderam],
-    ["Vendedor atendeu", f.atendidos, f.passados],
-    ["Lead respondeu ao vendedor", f.leadRespondeu, f.atendidos],
-    ["Venda", f.vendas, f.passados],
-  ];
-  const max = Math.max(1, ...passos.map((p) => p[1] || 0));
-  const top = (k) => [...d.vendedores].sort((a, b) => (b[k] || 0) - (a[k] || 0))[0];
-  const tRec = top("recebidos"), tVen = top("vendas"), tConv = [...d.vendedores].filter((v) => v.recebidos >= 3).sort((a, b) => b.conversao - a.conversao)[0];
-  return (
-    <div>
-      <div className="eng-filtros">
-        <select className="select" value={dias} onChange={(e) => setDias(Number(e.target.value))}>
-          {[1, 7, 30, 90].map((x) => <option key={x} value={x}>{x === 1 ? "Hoje" : "Últimos " + x + " dias"}</option>)}
-        </select>
-        <select className="select" value={camp} onChange={(e) => setCamp(e.target.value)}>
-          <option value="">Todos os disparos com IA</option>
-          {(d.campanhas || []).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-        </select>
-      </div>
-      <div className="eng-grid2">
-        <div className="panel eng-funil">
-          <div className="panel-h"><h3>Funil</h3><span className="panel-sub">{engReais(f.faturamento)} vendidos</span></div>
-          <div className="eng-funil-linhas">
-            {passos.map(([lb, n, base]) => (
-              <div key={lb} className="eng-funil-l">
-                <span className="lb">{lb}</span>
-                <div className="barra"><i style={{ width: Math.max(2, (100 * (n || 0)) / max) + "%" }} /></div>
-                <b>{(n || 0).toLocaleString("pt-BR")}</b>
-                <em>{base ? engPct(n, base) : ""}</em>
-              </div>
-            ))}
-          </div>
-          <div className="eng-funil-extra"><span>Sem interesse: <b>{f.semInteresse}</b></span><span>Pediram pra sair: <b>{f.saiu}</b></span><span>Passados ao vendedor: <b>{f.passados}</b></span></div>
-        </div>
-        <div className="panel eng-ia-cards">
-          <div className="panel-h"><h3>Desempenho da IA</h3><span className="panel-sub">{d.ia.modelo}</span></div>
-          <div className="eng-stats">
-            <div><span>Conversou com</span><b>{d.ia.conversas}</b></div>
-            <div><span>Qualificou</span><b>{d.ia.qualificou}</b></div>
-            <div><span>Passou pro vendedor</span><b>{d.ia.passou}</b></div>
-            <div><span>Custo da IA</span><b>{engReaisFino(d.ia.custoBRL)}</b></div>
-            <div><span>Por lead</span><b>{engReaisFino(d.ia.porLeadBRL)}</b></div>
-            <div><span>Por venda</span><b>{d.ia.porVendaBRL ? engReaisFino(d.ia.porVendaBRL) : "—"}</b></div>
-          </div>
-          {Object.keys(d.motivos || {}).length > 0 && (
-            <div className="eng-motivos"><span>Por que não quiseram:</span>{Object.entries(d.motivos).sort((a, b) => b[1] - a[1]).map(([k, v]) => <em key={k}>{k.replace(/_/g, " ")} · {v}</em>)}</div>
-          )}
-        </div>
-      </div>
-      {d.vendedores.length > 0 && (
-        <div className="eng-ranking">
-          {tRec && <div className="eng-rk"><span>Mais recebeu</span><b>{tRec.nome.split(" ")[0]}</b><em>{tRec.recebidos} leads</em></div>}
-          {tVen && tVen.vendas > 0 && <div className="eng-rk ouro"><span>Mais vendeu</span><b>{tVen.nome.split(" ")[0]}</b><em>{tVen.vendas} venda(s) · {engReais(tVen.faturamento)}</em></div>}
-          {tConv && tConv.conversao > 0 && <div className="eng-rk"><span>Converte melhor</span><b>{tConv.nome.split(" ")[0]}</b><em>{tConv.conversao}% dos leads</em></div>}
-        </div>
-      )}
-      <div className="panel" style={{ marginTop: 14 }}>
-        <div className="panel-h"><h3>Por vendedor</h3><span className="panel-sub">leads que a IA passou</span></div>
-        {d.vendedores.length === 0 ? <div style={{ padding: 20, color: "var(--muted)" }}>Assim que a IA passar os primeiros leads, os números de cada vendedor aparecem aqui.</div> : (
-          <div className="eng-tabela-wrap">
-            <table className="eng-tabela">
-              <thead><tr><th>Vendedor</th><th>Recebeu</th><th>Atendeu</th><th>Não atendeu</th><th>1ª resposta</th><th>Lead respondeu</th><th>Vendas</th><th>Conversão</th><th>Faturamento</th><th>Em aberto</th></tr></thead>
-              <tbody>
-                {d.vendedores.map((v) => (
-                  <tr key={v.id}>
-                    <td className="nm"><Avatar nome={v.nome} foto={v.foto} size={26} /> {v.nome}</td>
-                    <td>{v.recebidos}</td><td>{v.atendidos}</td><td>{v.naoAtendeu}</td>
-                    <td>{v.tempoMedioMin == null ? "—" : v.tempoMedioMin < 1 ? "< 1 min" : v.tempoMedioMin + " min"}</td>
-                    <td>{v.leadRespondeu}<small> / {v.leadRespondeu + v.leadNaoRespondeu}</small></td>
-                    <td><b>{v.vendas}</b></td><td>{v.conversao}%</td><td>{engReais(v.faturamento)}</td><td>{v.abertos}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </div>
   );
 }
 
