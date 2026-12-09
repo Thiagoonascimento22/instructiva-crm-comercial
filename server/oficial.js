@@ -12,6 +12,9 @@ import { createRequire } from "module";
 // lógica central do "Lead Atualizado" (recorrente), pura e testada (server/leadRecorrente.js)
 import { decidirResponsavel, mesclarDados, registrarCaptacao } from "./leadRecorrente.js";
 import { instalarEngenharia, ESTADOS_IA } from "./engenharia.js";
+// v3.2: a Clara dentro do CRM (base de conhecimento + rotas das telas dela)
+import { instalarConhecimento } from "./clara/conhecimento.js";
+import { instalarRotasClara } from "./clara/rotas.js";
 
 const require = createRequire(import.meta.url);
 // GRAPH_URL só existe pra teste local (Meta de mentira); em produção é sempre a Meta
@@ -57,7 +60,7 @@ function registrarErroMidia(etapa, msg) {
 }
 function registrarOkMidia() { SAUDE_MIDIA.ultimoOkEm = Date.now(); SAUDE_MIDIA.falhasSeguidas = 0; }
 
-export function instalarCanalOficial({ armazem, obterVendas, versaoConversa, app, getDb, saveDB, saveSoon, proximoId, auth, gerenteOnly, MEDIA_DIR, fs, path }) {
+export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoConversa, app, getDb, saveDB, saveSoon, proximoId, auth, gerenteOnly, MEDIA_DIR, fs, path }) {
   // O index.js REATRIBUI o objeto db dentro de loadDB(). Por isso resolvemos
   // o db dinamicamente via Proxy: todo acesso db.x lê/escreve no objeto atual.
   const db = new Proxy({}, {
@@ -1711,6 +1714,35 @@ export function instalarCanalOficial({ armazem, obterVendas, versaoConversa, app
     }
     return db.oficial.crmEtapas;
   }
+  /* v3.2: vários pipelines (como na Clint). O de sempre é o "Comercial" (colunas em crmEtapas,
+     leads sem pipelineId); o "IA" é o funil da Engenharia (tela da Clara); os outros têm colunas próprias. */
+  const ETAPAS_NOVO_PIPELINE = () => [
+    { k: "novo", lb: "Novo lead", cor: "#64748b" }, { k: "contato", lb: "Em contato", cor: "#3b82f6" },
+    { k: "negociacao", lb: "Em negociação", cor: "#059669" }, { k: "ganho", lb: "Ganho", cor: "#d97706" }, { k: "perdido", lb: "Perdido", cor: "#ef4444" },
+  ];
+  function pipelinesCRM() {
+    if (!Array.isArray(db.oficial.pipelines)) db.oficial.pipelines = [];
+    const ps = db.oficial.pipelines;
+    if (!ps.some((p) => p.id === "principal")) ps.unshift({ id: "principal", nome: "Comercial", fixo: true });
+    if (!ps.some((p) => p.id === "ia")) ps.splice(1, 0, { id: "ia", nome: "IA", tipo: "ia", fixo: true });
+    return ps;
+  }
+  const pidDe = (l) => (l && l.pipelineId) || "principal";
+  function pipelinePorId(id) { return pipelinesCRM().find((p) => p.id === id) || null; }
+  function etapasDe(pid) {
+    if (!pid || pid === "principal" || pid === "todos") return etapasCRM();
+    const p = pipelinePorId(pid);
+    if (!p || p.tipo === "ia") return etapasCRM();
+    if (!Array.isArray(p.etapas) || !p.etapas.length) p.etapas = ETAPAS_NOVO_PIPELINE();
+    return p.etapas;
+  }
+  function setEtapasDe(pid, arr) { if (!pid || pid === "principal") db.oficial.crmEtapas = arr; else { const p = pipelinePorId(pid); if (p) p.etapas = arr; } }
+  function pipelineReq(req) {
+    const p = String((req.query && req.query.pipeline) || (req.body && req.body.pipeline) || "principal");
+    if (p === "todos") return "todos";
+    const x = pipelinePorId(p);
+    return x && x.tipo !== "ia" ? p : "principal";
+  }
   function garantirCRM() {
     if (!Array.isArray(db.oficial.crmLeads)) db.oficial.crmLeads = [];
     if (!Array.isArray(db.oficial.crmVendedores)) db.oficial.crmVendedores = [];
@@ -1781,8 +1813,11 @@ export function instalarCanalOficial({ armazem, obterVendas, versaoConversa, app
     const ehVend = req.user.role === "vendedor";
     let leads = (db.oficial.crmLeads || []);
     if (ehVend) leads = leads.filter((l) => podeVerVend(req.user, l.vendedorId)); // vendedor só vê os leads dele
+    const pid = pipelineReq(req);
+    if (pid !== "todos") leads = leads.filter((l) => pidDe(l) === pid);
     res.json({
-      etapas: etapasCRM(),
+      pipeline: pid,
+      etapas: etapasDe(pid),
       leads: (() => { const nomes = new Map((db.users || []).map((u) => [u.id, u])); return leads.map((l) => crmLeadLista(l, nomes)); })(),
       // donos possíveis do lead: vendedores + gerentes (gerente que também vende
       // pode receber/assumir lead). ehGerente deixa a tela marcar quem é gerente.
@@ -1855,7 +1890,7 @@ export function instalarCanalOficial({ armazem, obterVendas, versaoConversa, app
       telefone: telDigitos,
       email: String(b.email || "").trim().slice(0, 120),
       curso: String(b.curso || "").trim().slice(0, 120),
-      etapa: etapasCRM().some((e) => e.k === b.etapa) ? b.etapa : (etapasCRM()[0] || {}).k,
+      ...(() => { const pid = ehCaptacao ? "principal" : pipelineReq(req); const ets = etapasDe(pid); return { etapa: ets.some((e) => e.k === b.etapa) ? b.etapa : (ets[0] || {}).k, ...(pid !== "principal" ? { pipelineId: pid } : {}) }; })(),
       vendedorId: (b.vendedorId && db.users.some((u) => u.id === b.vendedorId)) ? b.vendedorId : null,
       valor: parseFloat(b.valor) || 0, origem: ehCaptacao ? String(b.origem || b.lista || "captacao").slice(0, 60) : "manual", notas: [],
       respostasFormulario: b.respostasFormulario || null,
@@ -1872,8 +1907,10 @@ export function instalarCanalOficial({ armazem, obterVendas, versaoConversa, app
     garantirCRM();
     const ehVend = req.user.role === "vendedor";
     let n = 0, maxAt = 0;
+    const pid = pipelineReq(req);
     for (const l of (db.oficial.crmLeads || [])) {
       if (ehVend && !podeVerVend(req.user, l.vendedorId)) continue;
+      if (pid !== "todos" && pidDe(l) !== pid) continue;
       n++;
       const at = l.atualizadoEm || 0;
       if (at > maxAt) maxAt = at;
@@ -1943,8 +1980,16 @@ export function instalarCanalOficial({ armazem, obterVendas, versaoConversa, app
     if (req.user.role === "vendedor" && !podeVerVend(req.user, l.vendedorId)) {
       return res.status(403).json({ error: "Esse lead não é seu" });
     }
-    if (b.etapa !== undefined && etapasCRM().some((e) => e.k === b.etapa)) {
-      if (l.etapa !== b.etapa) l.historico.push({ tipo: "etapa", texto: "Movido para " + etapasCRM().find((e) => e.k === b.etapa).lb, ts: Date.now(), dados: { de: l.etapa || null, para: b.etapa, por: (req.user && req.user.id) || null, auto: false } });
+    if (!Array.isArray(l.historico)) l.historico = [];
+    if (b.pipelineId !== undefined && pipelinePorId(b.pipelineId) && pipelinePorId(b.pipelineId).tipo !== "ia" && b.pipelineId !== pidDe(l)) {
+      const destino = pipelinePorId(b.pipelineId), ets = etapasDe(destino.id);
+      l.historico.push({ tipo: "etapa", texto: "Levado para o pipeline " + destino.nome, ts: Date.now(), dados: { de: l.etapa || null, para: (ets[0] || {}).k, por: req.user.id, auto: false, pipeline: destino.id } });
+      if (destino.id === "principal") delete l.pipelineId; else l.pipelineId = destino.id;
+      l.etapa = ets.some((e) => e.k === b.etapa) ? b.etapa : (ets[0] || {}).k;
+    }
+    const etsL = etapasDe(pidDe(l));
+    if (b.etapa !== undefined && etsL.some((e) => e.k === b.etapa)) {
+      if (l.etapa !== b.etapa) l.historico.push({ tipo: "etapa", texto: "Movido para " + etsL.find((e) => e.k === b.etapa).lb, ts: Date.now(), dados: { de: l.etapa || null, para: b.etapa, por: (req.user && req.user.id) || null, auto: false } });
       l.etapa = b.etapa;
     }
     if (b.nome !== undefined) l.nome = String(b.nome).slice(0, 80);
@@ -1998,35 +2043,82 @@ export function instalarCanalOficial({ armazem, obterVendas, versaoConversa, app
     const b = req.body || {};
     const lb = String(b.lb || "").trim().slice(0, 40);
     if (!lb) return res.status(400).json({ error: "Dê um nome à coluna" });
-    const et = etapasCRM();
+    const pidE = pipelineReq(req);
+    const et = etapasDe(pidE);
     let k; do { k = slugEtapa(); } while (et.some((e) => e.k === k));
     const cor = /^#[0-9a-fA-F]{6}$/.test(b.cor) ? b.cor : "#64748b";
     et.push({ k, lb, cor });
     salvar();
-    res.json({ ok: true, etapas: etapasCRM() });
+    res.json({ ok: true, etapas: etapasDe(pidE) });
   });
   app.put("/api/oficial/crm/etapa/:k", auth, gerenteOnly, (req, res) => {
     garantirCRM();
-    const e = etapasCRM().find((x) => x.k === req.params.k);
+    const pidE = pipelineReq(req);
+    const e = etapasDe(pidE).find((x) => x.k === req.params.k);
     if (!e) return res.status(404).json({ error: "Coluna não encontrada" });
     const b = req.body || {};
     if (b.lb !== undefined) { const lb = String(b.lb).trim().slice(0, 40); if (lb) e.lb = lb; }
     if (b.cor !== undefined && /^#[0-9a-fA-F]{6}$/.test(b.cor)) e.cor = b.cor;
     salvar();
-    res.json({ ok: true, etapas: etapasCRM() });
+    res.json({ ok: true, etapas: etapasDe(pidE) });
   });
   app.delete("/api/oficial/crm/etapa/:k", auth, gerenteOnly, (req, res) => {
     garantirCRM();
-    const et = etapasCRM();
+    const pidE = pipelineReq(req);
+    const et = etapasDe(pidE);
     if (et.length <= 1) return res.status(400).json({ error: "Precisa ter pelo menos uma coluna" });
     const idx = et.findIndex((x) => x.k === req.params.k);
     if (idx < 0) return res.status(404).json({ error: "Coluna não encontrada" });
     // move os leads dessa coluna pra primeira coluna que sobrar (não perde ninguém)
     const destino = et.find((x) => x.k !== req.params.k).k;
-    (db.oficial.crmLeads || []).forEach((l) => { if (l.etapa === req.params.k) l.etapa = destino; });
-    db.oficial.crmEtapas = et.filter((x) => x.k !== req.params.k);
+    (db.oficial.crmLeads || []).forEach((l) => { if (pidDe(l) === pidE && l.etapa === req.params.k) l.etapa = destino; });
+    setEtapasDe(pidE, et.filter((x) => x.k !== req.params.k));
     salvar();
-    res.json({ ok: true, etapas: etapasCRM(), movidosPara: destino });
+    res.json({ ok: true, etapas: etapasDe(pidE), movidosPara: destino });
+  });
+
+  // ---- v3.2: pipelines (submenu do Pipeline: renomear, adicionar, apagar) ----
+  app.get("/api/oficial/pipelines", auth, permiteVend("crm"), (req, res) => {
+    garantirCRM();
+    const ehVend = req.user.role === "vendedor";
+    const conta = {};
+    for (const l of (db.oficial.crmLeads || [])) { if (ehVend && !podeVerVend(req.user, l.vendedorId)) continue; const p = pidDe(l); conta[p] = (conta[p] || 0) + 1; }
+    let ia = 0;
+    for (const c of Object.values(db.waChats || {})) if (c && c.eng && c.eng.estado !== "aguardando" && !c.encerrado && (!ehVend || podeVerVend(req.user, c.vendedorId))) ia++;
+    res.json(pipelinesCRM().map((p) => ({ id: p.id, nome: p.nome, tipo: p.tipo || "normal", fixo: !!p.fixo, total: p.tipo === "ia" ? ia : (conta[p.id] || 0) })));
+  });
+  app.post("/api/oficial/pipelines", auth, gerenteOnly, (req, res) => {
+    const nome = String((req.body && req.body.nome) || "").trim().slice(0, 40);
+    if (!nome) return res.status(400).json({ error: "Dê um nome ao pipeline" });
+    const p = { id: "pl_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), nome, etapas: ETAPAS_NOVO_PIPELINE(), criadoEm: Date.now() };
+    pipelinesCRM().push(p);
+    salvar();
+    res.json({ ok: true, pipeline: { id: p.id, nome: p.nome, tipo: "normal", fixo: false, total: 0 } });
+  });
+  app.put("/api/oficial/pipelines/:id", auth, gerenteOnly, (req, res) => {
+    const p = pipelinePorId(req.params.id);
+    if (!p) return res.status(404).json({ error: "Pipeline não encontrado" });
+    const nome = String((req.body && req.body.nome) || "").trim().slice(0, 40);
+    if (!nome) return res.status(400).json({ error: "Dê um nome ao pipeline" });
+    p.nome = nome;
+    salvar();
+    res.json({ ok: true });
+  });
+  app.delete("/api/oficial/pipelines/:id", auth, gerenteOnly, (req, res) => {
+    const p = pipelinePorId(req.params.id);
+    if (!p) return res.status(404).json({ error: "Pipeline não encontrado" });
+    if (p.fixo) return res.status(400).json({ error: p.tipo === "ia" ? "O pipeline da IA não pode ser apagado (dá pra renomear)." : "O pipeline Comercial não pode ser apagado (dá pra renomear)." });
+    // nenhum lead se perde: volta pro Comercial, na coluna de entrada ("Novo lead"; senão a primeira)
+    const destino = ((etapasCRM().find((e) => e.k === "novo") || etapasCRM().find((e) => !/base|reserva|perdid|matricul|ganh/i.test((e.k || "") + " " + (e.lb || ""))) || etapasCRM()[0]) || {}).k;
+    let n = 0;
+    for (const l of (db.oficial.crmLeads || [])) if (l.pipelineId === p.id) {
+      delete l.pipelineId; l.etapa = destino; n++;
+      if (!Array.isArray(l.historico)) l.historico = [];
+      l.historico.push({ tipo: "etapa", texto: "O pipeline " + p.nome + " foi apagado: lead voltou pro " + (pipelinePorId("principal") || {}).nome, ts: Date.now(), dados: { por: req.user.id, auto: true } });
+    }
+    db.oficial.pipelines = pipelinesCRM().filter((x) => x.id !== p.id);
+    salvar();
+    res.json({ ok: true, leadsMovidos: n });
   });
 
   // lista as etapas (pra popular o seletor na Caixa de entrada) — qualquer usuário logado
@@ -2040,10 +2132,10 @@ export function instalarCanalOficial({ armazem, obterVendas, versaoConversa, app
     if (!chat || (chat.canal !== "oficial" && chat.canal !== "instagram")) return res.status(404).json({ error: "Conversa não encontrada" });
     if (req.user.role === "vendedor" && !podeVerVend(req.user, chat.vendedorId)) return res.status(403).json({ error: "Essa conversa não é sua" });
     const etapa = String((req.body && req.body.etapa) || "").trim();
-    if (!etapasCRM().some((e) => e.k === etapa)) return res.status(400).json({ error: "Etapa inválida" });
     const lead = leadDoChat(chat, true);
+    if (!etapasDe(pidDe(lead)).some((e) => e.k === etapa)) return res.status(400).json({ error: "Etapa inválida" });
     if (!lead.vendedorId) lead.vendedorId = chat.vendedorId || req.user.id;
-    if (lead.etapa !== etapa) { lead.historico = lead.historico || []; lead.historico.push({ tipo: "etapa", texto: "Movido para " + etapasCRM().find((e) => e.k === etapa).lb, ts: Date.now(), dados: { de: lead.etapa || null, para: etapa, por: (req.user && req.user.id) || null, auto: false } }); }
+    if (lead.etapa !== etapa) { lead.historico = lead.historico || []; lead.historico.push({ tipo: "etapa", texto: "Movido para " + etapasDe(pidDe(lead)).find((e) => e.k === etapa).lb, ts: Date.now(), dados: { de: lead.etapa || null, para: etapa, por: (req.user && req.user.id) || null, auto: false } }); }
     lead.etapa = etapa; lead.atualizadoEm = Date.now();
     salvar();
     res.json({ ok: true, etapa: lead.etapa });
@@ -2053,13 +2145,14 @@ export function instalarCanalOficial({ armazem, obterVendas, versaoConversa, app
   app.post("/api/oficial/crm/etapas/ordem", auth, gerenteOnly, (req, res) => {
     garantirCRM();
     const ordem = Array.isArray(req.body && req.body.ordem) ? req.body.ordem : [];
-    const atual = etapasCRM();
+    const pidE = pipelineReq(req);
+    const atual = etapasDe(pidE);
     const nova = [];
     ordem.forEach((k) => { const e = atual.find((x) => x.k === k); if (e && !nova.includes(e)) nova.push(e); });
     atual.forEach((e) => { if (!nova.includes(e)) nova.push(e); }); // nenhuma coluna some
-    db.oficial.crmEtapas = nova;
+    setEtapasDe(pidE, nova);
     salvar();
-    res.json({ ok: true, etapas: etapasCRM() });
+    res.json({ ok: true, etapas: etapasDe(pidE) });
   });
 
   // ---- Importar leads de planilha (CSV) — gerente ----
@@ -2402,11 +2495,12 @@ export function instalarCanalOficial({ armazem, obterVendas, versaoConversa, app
     const b = req.body || {};
     const ids = Array.isArray(b.ids) ? b.ids : [];
     const etapa = String(b.etapa || "").trim();
-    if (!etapasCRM().some((e) => e.k === etapa)) return res.status(400).json({ error: "Etapa inválida" });
-    const lbEtapa = (etapasCRM().find((e) => e.k === etapa) || {}).lb || etapa;
     let n = 0;
     for (const l of (db.oficial.crmLeads || [])) {
       if (!ids.includes(l.id)) continue;
+      const etsL = etapasDe(pidDe(l));
+      if (!etsL.some((e) => e.k === etapa)) continue;
+      const lbEtapa = (etsL.find((e) => e.k === etapa) || {}).lb || etapa;
       if (req.user.role === "vendedor" && !podeVerVend(req.user, l.vendedorId)) continue; // vendedor só mexe nos seus
       if (l.etapa !== etapa) { l.historico = l.historico || []; l.historico.push({ tipo: "etapa", texto: "Movido para " + lbEtapa, ts: Date.now(), dados: { de: l.etapa || null, para: etapa, por: (req.user && req.user.id) || null, auto: false } }); }
       l.etapa = etapa; l.atualizadoEm = Date.now();
@@ -6070,11 +6164,15 @@ export function instalarCanalOficial({ armazem, obterVendas, versaoConversa, app
   }, 3 * 60 * 1000);
 
   /* v3.1: Engenharia de Vendas (IA nova: qualifica, passa pro vendedor, prazo, fila, métricas) */
+  let conhecimento = null;
   const engenharia = instalarEngenharia({
     app, db, salvar, auth, gerenteOnly, acharNumero, enviarTextoOficial, enviarTemplate, mostrarDigitando,
     vendedoresElegiveis, pesoDe, normalizaTelefone, etapasCRM, garantirCRM,
     obterVendas: () => (obterVendas ? obterVendas() : (db.vendas || { lista: [], pessoas: [] })),
+    kb: () => conhecimento,
   });
+  conhecimento = instalarConhecimento({ app, auth, gerenteOnly, dataDir: path.dirname(MEDIA_DIR), chaves: () => engenharia.chaves(), db, salvar });
+  instalarRotasClara({ app, db, salvar, auth, gerenteOnly, podeVerVend, eng: engenharia, kb: conhecimento, vendas: vendasMod, ESTADOS_IA });
 
   return { garantirEstrutura, reprocessarPendentes, textoIA: (...a) => engenharia.textoIA(...a) };
 }

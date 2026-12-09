@@ -8,6 +8,11 @@ export function setToken(t) {
   else localStorage.removeItem(TOKEN_KEY);
 }
 
+// v3.2: pipeline aberto no momento (o Pipeline tem vários, como na Clint)
+let _pipeline = "principal";
+export function setPipelineAtual(id) { _pipeline = id || "principal"; }
+const qp = (p) => "?pipeline=" + encodeURIComponent(p || _pipeline);
+
 async function req(method, url, body) {
   const headers = { "Content-Type": "application/json" };
   const t = getToken();
@@ -204,14 +209,18 @@ export const api = {
   // IAs do Canal Oficial (cérebro)
   ofRetomarCampanha: (id) => req("POST", "/api/oficial/campanhas/" + id + "/retomar"),
   ofRedispararCampanha: (id) => req("POST", "/api/oficial/campanhas/" + id + "/redisparar"),
-  ofCRM: () => req("GET", "/api/oficial/crm"),
-  ofCrmCriar: (dados) => req("POST", "/api/oficial/crm/lead", dados),
+  ofCRM: (p) => req("GET", "/api/oficial/crm" + qp(p)),
+  ofPipelines: () => req("GET", "/api/oficial/pipelines"),
+  ofPipelineCriar: (nome) => req("POST", "/api/oficial/pipelines", { nome }),
+  ofPipelineRenomear: (id, nome) => req("PUT", "/api/oficial/pipelines/" + encodeURIComponent(id), { nome }),
+  ofPipelineApagar: (id) => req("DELETE", "/api/oficial/pipelines/" + encodeURIComponent(id)),
+  ofCrmCriar: (dados) => req("POST", "/api/oficial/crm/lead" + qp(), dados),
   ofCrmEditar: (id, dados) => req("PUT", "/api/oficial/crm/lead/" + id, dados),
   ofRespostasRapidas: () => req("GET", "/api/oficial/respostas-rapidas"),
   ofSalvarRespostasRapidas: (lista) => req("PUT", "/api/oficial/respostas-rapidas", { lista }),
   ofLeadPorTelefone: (tel) => req("GET", "/api/oficial/crm/lead-por-telefone?tel=" + encodeURIComponent(tel || "")),
   ofCrmLead: (id) => req("GET", "/api/oficial/crm/lead/" + id),
-  ofCrmVersao: () => req("GET", "/api/oficial/crm/versao"),
+  ofCrmVersao: () => req("GET", "/api/oficial/crm/versao" + qp()),
   ofCrmNota: (id, texto) => req("POST", "/api/oficial/crm/lead/" + id + "/nota", { texto }),
   ofCrmExcluir: (id) => req("DELETE", "/api/oficial/crm/lead/" + id),
   ofCrmVendedores: (ids) => req("POST", "/api/oficial/crm/vendedores", { ids }),
@@ -242,9 +251,9 @@ export const api = {
   ofChatObsAdd: (id, texto) => req("POST", "/api/oficial/chats/" + id + "/observacao", { texto }),
   ofChatObsList: (id) => req("GET", "/api/oficial/chats/" + id + "/observacoes"),
   ofAtendeTestar: (dados) => req("POST", "/api/oficial/atende/testar", dados),
-  ofCrmEtapaCriar: (dados) => req("POST", "/api/oficial/crm/etapa", dados),
-  ofCrmEtapaEditar: (k, dados) => req("PUT", "/api/oficial/crm/etapa/" + k, dados),
-  ofCrmEtapaExcluir: (k) => req("DELETE", "/api/oficial/crm/etapa/" + k),
+  ofCrmEtapaCriar: (dados) => req("POST", "/api/oficial/crm/etapa" + qp(), dados),
+  ofCrmEtapaEditar: (k, dados) => req("PUT", "/api/oficial/crm/etapa/" + k + qp(), dados),
+  ofCrmEtapaExcluir: (k) => req("DELETE", "/api/oficial/crm/etapa/" + k + qp()),
   ofCrmImportar: (dados) => req("POST", "/api/oficial/crm/importar", dados),
   ofCrmLoteAtribuir: (dados) => req("POST", "/api/oficial/crm/lote/atribuir", dados),
   ofCrmLoteEtapa: (dados) => req("POST", "/api/oficial/crm/lote/etapa", dados),
@@ -257,7 +266,7 @@ export const api = {
   ofLigarPessoa: (id, pessoaId) => req("PUT", "/api/oficial/desempenho/" + id + "/pessoa", { pessoaId }),
   ofEtapas: () => req("GET", "/api/oficial/etapas"),
   ofSetEtapaChat: (id, etapa) => req("POST", "/api/oficial/chats/" + id + "/etapa", { etapa }),
-  ofReordenarEtapas: (ordem) => req("POST", "/api/oficial/crm/etapas/ordem", { ordem }),
+  ofReordenarEtapas: (ordem) => req("POST", "/api/oficial/crm/etapas/ordem" + qp(), { ordem }),
   ofDisparoMetricas: (de, ate) => req("GET", "/api/oficial/disparo-metricas" + (de || ate ? "?de=" + (de || 0) + "&ate=" + (ate || 0) : "")),
   ofLimparDisparos: () => req("POST", "/api/oficial/limpar-disparos", {}),
   ofCustos: (modo, ref) => req("GET", "/api/oficial/custos?modo=" + encodeURIComponent(modo || "dia") + (ref ? "&ref=" + encodeURIComponent(ref) : "")),

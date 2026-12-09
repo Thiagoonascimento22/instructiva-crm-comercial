@@ -1558,5 +1558,32 @@ export function instalarVendas({ app, getDb, saveDB, saveSoon, proximoId, auth, 
   });
 
   // v3.1: a Engenharia de Vendas cruza as vendas com os leads que a IA passou
-  return { obterVendas: () => carregar() };
+  // v3.2: venda lançada pela tela da Clara (funil da IA › Registrar venda) entra nas Vendas do CRM
+  function criarVendaInterna(d, porUser) {
+    try {
+      garantir();
+      const dono = (getDb().users || []).find((u) => u.id === d.vendedorUserId) || porUser;
+      const p = garantirPessoaDoUser(dono);
+      if (!p) return { erro: "Não achei de quem é a venda" };
+      const valor = num(d.valor);
+      if (valor <= 0) return { erro: "Informe o valor da venda" };
+      const cur = cursoDaEntrada({ curso: d.curso });
+      if (!cur.curso) return { erro: "Escolha o curso da venda" };
+      const v = {
+        id: proximoId ? proximoId("vnd") : "vnd_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+        pessoaId: p.id, pessoaNome: p.nome,
+        cliente: String(d.cliente || "").trim().slice(0, 90), email: String(d.email || "").trim().slice(0, 120),
+        telefone: String(d.telefone || "").replace(/\D/g, "").slice(0, 15), ...cur, valor,
+        recebido: num(d.recebido), aGerar: Math.max(0, valor - num(d.recebido)),
+        forma: String(d.forma || "").trim().slice(0, 30), plataforma: "", codigo: "",
+        parcelas: Math.max(0, Math.min(60, parseInt(d.parcelas, 10) || 0)), obs: String(d.obs || "").trim().slice(0, 200),
+        indicacao: false, indicadoPor: "", data: paraData(d.data),
+        criadoPor: porUser.id, criadoPorNome: porUser.nome, criadoEm: Date.now(), origem: "ia",
+      };
+      db.vendas.lista.unshift(v);
+      salvar();
+      return { venda: vendaPublica(v) };
+    } catch (e) { return { erro: e.message }; }
+  }
+  return { obterVendas: () => carregar(), criarVendaInterna };
 }

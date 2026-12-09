@@ -53,7 +53,7 @@ app.use((req, res, next) => {
 // Versão do sistema — pra CONFIRMAR qual código está no ar (abra /api/versao no navegador).
 // Se aqui aparecer a versão nova mas o bug continuar, o problema é outro; se aparecer
 // uma versão antiga (ou 404), o deploy não subiu de verdade.
-const VERSAO_SISTEMA = "v3.1-engenharia-vendas";
+const VERSAO_SISTEMA = "v3.2-clara-no-crm";
 
 // v3.0: armazém em Postgres (liga por unidade com ARMAZENAMENTO=postgres + DATABASE_URL).
 // Sem a variável, tudo continua nos arquivos, exatamente como antes.
@@ -2206,38 +2206,10 @@ app.delete("/api/wa/instance/:instance", auth, gerenteOnly, async (req, res) => 
 /* ============================================================
    ANÁLISE POR IA (Claude / Anthropic) — sugestão da equipe e individual
    ============================================================ */
-const ANTHROPIC_MODEL = process.env.ANTHROPIC_MODEL || "claude-haiku-4-5-20251001";
-
+// v3.2: usa a IA escolhida no treinamento (modelo de leitura: GPT, Gemini ou Claude)
 async function chamarIA(prompt) {
-  const key = process.env.ANTHROPIC_API_KEY;
-  if (!key)
-    throw new Error("IA não configurada: adicione a variável ANTHROPIC_API_KEY no Railway.");
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": key,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: ANTHROPIC_MODEL,
-      max_tokens: 1200,
-      messages: [{ role: "user", content: prompt }],
-    }),
-  });
-  let data = null;
-  try { data = await res.json(); } catch (_) {}
-  if (!res.ok) {
-    const m = (data && data.error && data.error.message) || "Erro na IA " + res.status;
-    if (res.status === 404 || /model/i.test(m))
-      throw new Error("Modelo da IA não encontrado. Ajuste a variável ANTHROPIC_MODEL no Railway (ex: claude-haiku-4-5-20251001 ou claude-sonnet-4-6). Detalhe: " + m);
-    if (res.status === 401)
-      throw new Error("Chave da IA inválida. Confira o valor da ANTHROPIC_API_KEY no Railway.");
-    throw new Error(m);
-  }
-  const blocos = Array.isArray(data && data.content) ? data.content : [];
-  const out = blocos.filter((b) => b.type === "text").map((b) => b.text).join("");
-  if (!out.trim()) throw new Error("A IA não retornou resposta. Tente de novo.");
+  const out = await canalOficial.textoIA("Você é um gestor comercial experiente. Responda em português do Brasil, exatamente no formato pedido.", prompt, 1200);
+  if (!String(out || "").trim()) throw new Error("A IA não retornou resposta. Tente de novo.");
   return out;
 }
 function parseIA(txt) {
@@ -2636,6 +2608,7 @@ app.put("/api/aviso", auth, gerenteOnly, (req, res) => {
 
 const canalOficial = instalarCanalOficial({
   armazem,
+  vendasMod: moduloVendas,
   obterVendas: () => (moduloVendas && moduloVendas.obterVendas ? moduloVendas.obterVendas() : { lista: [], pessoas: [] }),
   versaoConversa,
   app,
@@ -2678,6 +2651,12 @@ app.use(express.static(dist, {
     }
   },
 }));
+// v3.2: telas da Clara (Treinar a IA, funil da IA) — mini-app em /ia
+app.get(["/ia", "/ia/*"], (req, res, next) => {
+  if (/\.[a-z0-9]{2,5}$/i.test(req.path)) return next(); // arquivo que não existe: 404 normal
+  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+  res.sendFile(path.join(dist, "ia", "index.html"));
+});
 app.get("*", (req, res) => {
   res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
   res.sendFile(path.join(dist, "index.html"));

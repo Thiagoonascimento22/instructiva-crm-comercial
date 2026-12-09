@@ -1,0 +1,196 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Clara — "Grafite + Índigo": o índigo que os sistemas de ponta usam hoje (Stripe, Linear, Vercel),
+ * com degradê índigo → violeta nos destaques. Claro por padrão (fundo gelo, cartões brancos),
+ * menu lateral azul-noite nos dois temas. Fonte Geist.
+ * Toda cor vem destas variáveis: use as classes semânticas (bg-fundo, bg-painel, text-tinta,
+ * text-suave, border-linha, bg-acento, text-marca-300…) e nunca cores fixas nem variantes dark:.
+ * Verde fica só para o que é "positivo" (ok, subiu, pago) e para a marca do WhatsApp.
+ */
+:root {
+  color-scheme: light;
+  /* Índigo da marca */
+  --m-200: #c7d2fe;
+  --m-300: #a5b4fc;
+  --m-400: #818cf8;
+  --m-500: #6366f1;
+  --m-600: #4f46e5;
+  --m-700: #4338ca;
+  --m-rgb: 99 102 241;
+  --c-fundo: #f5f6fa;
+  --c-trilho: #ffffff;
+  --c-painel: #ffffff;
+  --c-elevado: #f8f9fc;
+  --c-realce: #f1f3f9;
+  --c-linha: #e4e7ef;
+  --c-linha-forte: #cfd4e1;
+  --c-tinta: #0f1222;
+  --c-suave: #464c64;
+  --c-apagado: #6a7088;
+  --c-acento: #4f46e5;
+  --c-acento-forte: #4338ca;
+  --c-sobre-acento: #ffffff;
+  --c-ok: #067647;
+  --c-alerta: #b54708;
+  --c-perigo: #d92d20;
+  --c-info: #1d6fd8;
+  /* Séries dos gráficos */
+  --serie-fat: #6366f1;
+  --serie-invest: #f59e0b;
+  --sombra: 0 24px 56px -16px rgb(15 18 50 / 0.24), 0 0 0 1px rgb(15 18 50 / 0.04);
+  --sombra-cartao: 0 1px 2px rgb(15 18 50 / 0.04), 0 8px 24px -16px rgb(15 18 50 / 0.16);
+  --grad-marca: linear-gradient(135deg, #4f46e5 0%, #6366f1 50%, #8b5cf6 100%);
+  --brilho-marca: 0 10px 24px -12px rgb(79 70 229 / 0.7);
+  --hero: #12132b;
+  --brilho-fundo: rgb(99 102 241 / 0.07);
+  /* Menu lateral azul-noite (igual nos dois temas) */
+  --s-fundo: #0b0c1a;
+  --s-fundo-2: #11132a;
+  --s-linha: rgb(255 255 255 / 0.07);
+  --s-texto: #c5c9de;
+  --s-forte: #ffffff;
+  --s-apagado: #6c7191;
+  --s-icone: #8a8fb0;
+  --s-hover: rgb(255 255 255 / 0.06);
+  --s-campo: rgb(255 255 255 / 0.04);
+  --s-grupo: #575c7d;
+}
+.dark {
+  color-scheme: dark;
+  --c-fundo: #090a14;
+  --c-trilho: #10111e;
+  --c-painel: #10111e;
+  --c-elevado: #151729;
+  --c-realce: #181a2d;
+  --c-linha: #222539;
+  --c-linha-forte: #2e3249;
+  --c-tinta: #eef0f8;
+  --c-suave: #a3a8c3;
+  --c-apagado: #6e7393;
+  --c-acento: #818cf8;
+  --c-acento-forte: #a5b4fc;
+  --c-sobre-acento: #ffffff;
+  --c-ok: #34d399;
+  --c-alerta: #fdb022;
+  --c-perigo: #f97066;
+  --c-info: #60a5fa;
+  --serie-fat: #818cf8;
+  --serie-invest: #fbbf24;
+  --sombra: 0 0 0 1px rgb(255 255 255 / 0.05), 0 20px 48px -12px rgb(0 0 0 / 0.75);
+  --sombra-cartao: 0 0 0 1px rgb(255 255 255 / 0.015);
+  --grad-marca: linear-gradient(135deg, #4f46e5 0%, #6366f1 50%, #8b5cf6 100%);
+  --brilho-marca: 0 10px 28px -12px rgb(99 102 241 / 0.65);
+  --hero: #14152b;
+  --brilho-fundo: rgb(99 102 241 / 0.09);
+  --s-fundo: #07080f;
+  --s-fundo-2: #0c0d1c;
+  --s-linha: rgb(255 255 255 / 0.06);
+}
+
+@theme inline {
+  --font-sans: "Geist", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-fundo: var(--c-fundo);
+  --color-trilho: var(--c-trilho);
+  --color-painel: var(--c-painel);
+  --color-elevado: var(--c-elevado);
+  --color-realce: var(--c-realce);
+  --color-linha: var(--c-linha);
+  --color-linha-forte: var(--c-linha-forte);
+  --color-tinta: var(--c-tinta);
+  --color-suave: var(--c-suave);
+  --color-apagado: var(--c-apagado);
+  --color-acento: var(--c-acento);
+  --color-acento-forte: var(--c-acento-forte);
+  --color-sobre-acento: var(--c-sobre-acento);
+  --color-ok: var(--c-ok);
+  --color-alerta: var(--c-alerta);
+  --color-perigo: var(--c-perigo);
+  --color-info: var(--c-info);
+  /* nome antigo, mantido para nada quebrar */
+  --color-marca: var(--c-acento);
+  --color-marca-200: var(--m-200);
+  --color-marca-300: var(--m-300);
+  --color-marca-400: var(--m-400);
+  --color-marca-500: var(--m-500);
+  --color-marca-600: var(--m-600);
+  --color-marca-700: var(--m-700);
+  --shadow-flutua: var(--sombra);
+  --shadow-cartao: var(--sombra-cartao);
+  --color-s-fundo: var(--s-fundo);
+  --color-s-linha: var(--s-linha);
+  --color-s-texto: var(--s-texto);
+  --color-s-forte: var(--s-forte);
+  --color-s-apagado: var(--s-apagado);
+  --color-s-icone: var(--s-icone);
+  --color-s-hover: var(--s-hover);
+  --color-s-campo: var(--s-campo);
+  --color-s-grupo: var(--s-grupo);
+}
+
+html, body, #root { height: 100%; }
+body {
+  @apply bg-fundo text-tinta antialiased;
+  font-size: 14px;
+  letter-spacing: -0.006em;
+}
+::selection { background: color-mix(in oklab, var(--c-acento) 30%, transparent); }
+.num { font-variant-numeric: tabular-nums; }
+
+/* Botões: 36px, cantos de 10px; o principal em degradê índigo → violeta com brilho */
+@utility btn { @apply inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-[10px] px-3.5 text-[13px] font-medium whitespace-nowrap transition-all outline-none focus-visible:ring-2 focus-visible:ring-acento/40 disabled:pointer-events-none disabled:opacity-45; }
+@utility btn-p { @apply btn text-white; background: var(--grad-marca); box-shadow: var(--brilho-marca), inset 0 1px 0 rgb(255 255 255 / 0.2), inset 0 -1px 0 rgb(0 0 0 / 0.12); &:hover { filter: brightness(1.08) saturate(1.05); transform: translateY(-0.5px); } &:active { filter: brightness(0.96); transform: none; } }
+@utility btn-s { @apply btn border border-linha bg-painel text-tinta shadow-[0_1px_2px_rgb(15_18_50/0.05)] hover:border-linha-forte hover:bg-elevado; }
+@utility btn-g { @apply btn text-suave hover:bg-realce hover:text-tinta; }
+@utility btn-perigo { @apply btn border border-perigo/30 text-perigo hover:bg-perigo/10; }
+@utility btn-icone { @apply btn w-9 px-0 text-suave hover:bg-realce hover:text-tinta; }
+
+/* Campos */
+@utility campo { @apply block w-full rounded-[10px] border border-linha bg-painel px-3 py-2 text-[13px] text-tinta transition-colors outline-none placeholder:text-apagado hover:border-linha-forte focus:border-acento/70 focus:ring-[3px] focus:ring-acento/15 disabled:opacity-60; }
+@utility rotulo { @apply mb-1.5 block text-xs font-medium text-suave; }
+@utility sobretitulo { @apply text-[11px] font-semibold tracking-[0.08em] text-apagado uppercase; }
+
+/* Superfícies */
+@utility cartao { @apply rounded-2xl border border-linha bg-painel shadow-cartao; }
+@utility cartao-link { @apply cartao transition-all duration-200 hover:-translate-y-px hover:border-linha-forte hover:shadow-[0_1px_2px_rgb(15_18_50/0.05),0_14px_32px_-18px_rgb(var(--m-rgb)/0.45)]; }
+/* Brilho índigo bem leve no topo das páginas */
+@utility fundo-marca { background-image: radial-gradient(1100px 380px at 12% -8%, var(--brilho-fundo), transparent 70%), radial-gradient(700px 260px at 95% -10%, rgb(139 92 246 / 0.045), transparent 70%); background-repeat: no-repeat; }
+@utility kbd { @apply inline-flex h-5 min-w-5 items-center justify-center rounded border border-linha bg-elevado px-1 font-mono text-[10px] text-apagado; }
+
+/* Compatibilidade com classes antigas */
+@utility bg-grad { background-color: var(--c-acento); }
+@utility texto-grad { color: var(--c-acento); }
+
+/* Rolagem fina do menu grafite */
+.menu-rolagem { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.12) transparent; }
+.menu-rolagem::-webkit-scrollbar { width: 6px; }
+.menu-rolagem::-webkit-scrollbar-thumb { border-radius: 9999px; background: rgb(255 255 255 / 0.12); }
+
+.fino::-webkit-scrollbar { width: 8px; height: 8px; }
+.fino::-webkit-scrollbar-track { background: transparent; }
+.fino::-webkit-scrollbar-thumb { border-radius: 9999px; border: 2px solid transparent; background: var(--c-linha-forte); background-clip: padding-box; }
+.fino { scrollbar-width: thin; scrollbar-color: var(--c-linha-forte) transparent; }
+
+select.campo { appearance: none; padding-right: 2rem; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23858e9d' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 0.65rem center; }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--c-acento); }
+th { white-space: nowrap; }
+
+/* Carregando: brilho que passa (mais suave que piscar) */
+@keyframes brilho-passa { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.esqueleto { background: linear-gradient(90deg, var(--c-realce) 25%, var(--c-elevado) 50%, var(--c-realce) 75%); background-size: 200% 100%; animation: brilho-passa 1.4s ease-in-out infinite; }
+
+/* Entrada suave das telas (só movimento: com opacidade, uma aba em segundo plano ficaria invisível) */
+@keyframes tela-entra { from { transform: translateY(5px); } to { transform: none; } }
+/* Sem "both": a animação não fica valendo depois que termina; senão o transform prende as janelas e gavetas (position: fixed) dentro da tela */
+.tela-entra { animation: tela-entra 220ms ease-out; }
+
+/* Comemoração ao ganhar um lead no funil */
+@keyframes festa-entra { from { transform: translateY(12px) scale(0.96); } to { transform: none; } }
+@keyframes festa-p { 0% { transform: translate(0, 0) scale(0.4); opacity: 1; } 80% { opacity: 1; } 100% { transform: translate(var(--x), var(--y)) scale(1); opacity: 0; } }
+.festa-entra { animation: festa-entra 260ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+.festa-p { animation: festa-p 900ms cubic-bezier(0.15, 0.7, 0.3, 1) both; }
+
+@media (max-width: 767px) { input, textarea, select { font-size: 16px !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }

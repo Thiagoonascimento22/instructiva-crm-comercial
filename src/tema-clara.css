@@ -1,0 +1,90 @@
+/* v3.2 · CRM com o visual da Clara: grafite + índigo (Stripe/Linear), menu azul-noite nos dois temas.
+   Verde fica só para o que é positivo e para o WhatsApp. Vem por último e manda nas cores. */
+:root {
+  --brand: #4f46e5;
+  --brand-2: #6366f1;
+  --brand-hover: #4338ca;
+  --brand-soft: #eef2ff;
+  --brand-soft-ink: #4338ca;
+  --bg: #f5f6fa;
+  --line: #e4e7ef;
+  --grad-brand: linear-gradient(135deg, #4f46e5 0%, #6366f1 50%, #8b5cf6 100%);
+  --brilho-brand: 0 10px 24px -12px rgba(79, 70, 229, 0.7);
+  --side-bg: #0b0c1a;
+  --side-1: #0b0c1a;
+  --side-2: #11132a;
+  --side-line: rgba(255, 255, 255, 0.07);
+  --side-text: #c5c9de;
+  --side-strong: #ffffff;
+  --side-muted: #6c7191;
+  --side-icon: #8a8fb0;
+  --side-hover: rgba(255, 255, 255, 0.06);
+  --side-input: rgba(255, 255, 255, 0.04);
+}
+:root[data-theme="dark"] {
+  --brand: #818cf8;
+  --brand-2: #6366f1;
+  --brand-hover: #a5b4fc;
+  --brand-soft: rgba(129, 140, 248, 0.14);
+  --brand-soft-ink: #a5b4fc;
+  --bg: #090a14;
+  --line: #222539;
+  --grad-brand: linear-gradient(135deg, #4f46e5 0%, #6366f1 50%, #8b5cf6 100%);
+  --brilho-brand: 0 10px 28px -12px rgba(99, 102, 241, 0.65);
+  --side-bg: #07080f;
+  --side-1: #07080f;
+  --side-2: #0c0d1c;
+  --side-line: rgba(255, 255, 255, 0.06);
+}
+/* botões principais em degradê índigo → violeta, com texto branco nos dois temas */
+.btn-primary, .btn-on, .onum-add { background: var(--grad-brand) !important; border-color: transparent !important; color: #fff !important; box-shadow: var(--brilho-brand), inset 0 1px 0 rgba(255,255,255,.2); }
+.btn-primary:hover, .btn-on:hover, .onum-add:hover { filter: brightness(1.08) saturate(1.05); }
+:root[data-theme="dark"] .btn-primary, :root[data-theme="dark"] .btn-on, :root[data-theme="dark"] .onum-add { color: #fff !important; }
+.sidebar { background: linear-gradient(180deg, var(--side-1), var(--side-2)); }
+
+/* Caixa de entrada: aba IA */
+.canal-aba.ia.on { color: var(--brand); border-color: color-mix(in srgb, var(--brand) 40%, var(--line)); }
+
+/* Pipeline com submenu (como na Clint) */
+.nav-pipes > button { width: 100%; }
+.nav-pipes-seta { margin-left: auto; width: 14px; height: 14px; opacity: .55; transform: rotate(-90deg); transition: transform .15s; }
+.nav-pipes.aberto .nav-pipes-seta { transform: none; }
+.nav-pipes > button.active-pai { color: var(--side-strong, #fff); }
+.nav-pipes > button.active-pai .ico { color: var(--side-strong, #fff); }
+.nav-pipes-lista { margin: 2px 0 6px 20px; padding-left: 10px; border-left: 1px solid var(--side-line); display: flex; flex-direction: column; gap: 1px; }
+.nav-pipe { position: relative; display: flex; align-items: center; border-radius: 8px; }
+.nav-pipe:hover { background: var(--side-hover); }
+.nav-pipe.on { background: rgba(129, 140, 248, 0.16); }
+.nav-pipe-nome { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 6px 8px !important; height: auto !important; background: transparent !important; border: 0; color: var(--side-text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; box-shadow: none !important; }
+.nav-pipe.on .nav-pipe-nome { color: #fff; font-weight: 600; }
+.nav-pipe-ponto { width: 7px; height: 7px; border-radius: 50%; background: #8a8fb0; flex-shrink: 0; }
+.nav-pipe.on .nav-pipe-ponto { background: #a5b4fc; }
+.nav-pipe-ponto.ia { background: linear-gradient(135deg, #6366f1, #8b5cf6); box-shadow: 0 0 0 2px rgba(139, 92, 246, .25); }
+.nav-pipe-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-pipe-n { margin-left: auto; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--side-muted); }
+.nav-pipe-mais { width: 24px; height: 24px !important; padding: 0 !important; margin-right: 4px; border: 0; border-radius: 6px; background: transparent !important; color: var(--side-muted); cursor: pointer; opacity: 0; font-size: 15px; line-height: 1; box-shadow: none !important; }
+.nav-pipe:hover .nav-pipe-mais, .nav-pipe.on .nav-pipe-mais { opacity: 1; }
+.nav-pipe-mais:hover { background: var(--side-hover) !important; color: #fff; }
+.nav-pipe-menu { position: absolute; right: 4px; top: 30px; z-index: 50; min-width: 170px; padding: 5px; border-radius: 10px; background: #15172d; border: 1px solid rgba(255,255,255,.1); box-shadow: 0 18px 40px -12px rgba(0,0,0,.6); display: flex; flex-direction: column; gap: 2px; }
+.nav-pipe-menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 9px !important; height: auto !important; border: 0; border-radius: 7px; background: transparent !important; color: #d7dbef; font: inherit; font-size: 13px; cursor: pointer; text-align: left; box-shadow: none !important; }
+.nav-pipe-menu button:hover { background: rgba(255,255,255,.07) !important; }
+.nav-pipe-menu button.perigo { color: #fda29b; }
+.nav-pipe-menu .ico { width: 14px; height: 14px; }
+.nav-pipe-menu-obs { padding: 6px 9px; font-size: 11.5px; color: #8a8fb0; line-height: 1.35; }
+.nav-pipe-input { margin: 2px 4px; padding: 6px 8px; border-radius: 7px; border: 1px solid rgba(129, 140, 248, .5); background: rgba(255,255,255,.06); color: #fff; font: inherit; font-size: 13px; outline: none; }
+.nav-pipe-novo { display: flex; align-items: center; gap: 7px; padding: 6px 8px !important; height: auto !important; border: 0; border-radius: 8px; background: transparent !important; color: var(--side-muted); font: inherit; font-size: 12.5px; cursor: pointer; text-align: left; box-shadow: none !important; }
+.nav-pipe-novo:hover { color: #fff; background: var(--side-hover) !important; }
+.nav-pipe-novo .ico { width: 13px; height: 13px; }
+.menu-recolhido .nav-pipes-lista { display: none; }
+
+/* Telas da Clara dentro do CRM */
+.content.clara { padding: 0 !important; }
+.clara-frame { display: block; width: 100%; height: 100vh; border: 0; background: var(--bg); }
+@media (max-width: 900px) { .clara-frame { height: calc(100vh - 56px); } }
+.eng-modal { width: min(1100px, calc(100vw - 32px)); max-height: calc(100vh - 40px); overflow-y: auto; padding-bottom: 8px; }
+.eng-modal .modal-head { position: sticky; top: 0; z-index: 2; background: var(--card); }
+/* o menu geral estica todo botão a 100%: aqui o nome ocupa o espaço e o "⋯" fica pequeno */
+.nav .nav-pipe .nav-pipe-nome { width: auto !important; flex: 1 1 auto !important; padding: 6px 8px !important; gap: 8px; justify-content: flex-start; }
+.nav .nav-pipe .nav-pipe-mais { width: 24px !important; min-width: 24px; flex: none !important; justify-content: center; }
+.nav .nav-pipes-lista .nav-pipe-novo { width: 100% !important; justify-content: flex-start; }
+.nav .nav-pipe-menu button { justify-content: flex-start; }

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { api, getToken, setToken } from "./api.js";
+import { api, getToken, setToken, setPipelineAtual } from "./api.js";
 import { LOGO_FULL, LOGO_LIGHT } from "./logos.js";
 
 function Portal({ children }) {
@@ -347,6 +347,13 @@ export default function App() {
   });
   useEffect(() => { try { localStorage.setItem("instructiva_view", view); } catch (e) {} }, [view]);
   const [waTarget, setWaTarget] = useState(null);
+  // v3.2: vários pipelines (submenu do Pipeline)
+  const [pipelineAtual, setPipelineAtualSt] = useState(() => { try { return localStorage.getItem("instructiva_pipeline") || "principal"; } catch (_) { return "principal"; } });
+  const [pipelines, setPipelines] = useState([]);
+  const [passagemIA, setPassagemIA] = useState(false);
+  function abrirPipeline(id) { try { localStorage.setItem("instructiva_pipeline", id); } catch (_) {} setPipelineAtualSt(id); }
+  useEffect(() => { if (user && !user.precisaOnboarding) api.ofPipelines().then((l) => setPipelines(Array.isArray(l) ? l : [])).catch(() => {}); }, [user]);
+  useEffect(() => { if (view === "engenharia") setView("treinarIA"); else if (view === "baseleads") setView("crm"); }, [view]);
   // v3.1: link do aviso no WhatsApp (?chat=...) abre a conversa direto
   useEffect(() => {
     try {
@@ -487,9 +494,10 @@ export default function App() {
     templates: { t: "Templates", s: "Modelos de mensagem aprovados pela Meta" },
     numeros: { t: "Números", s: "Números oficiais conectados à sua conta Meta" },
     analiseia: { t: "Análise IA", s: "A IA lê as conversas e aponta o que está bom, o que melhorar e alertas" },
-    engenharia: { t: "Engenharia de Vendas", s: "A IA qualifica quem responde aos disparos e passa pro vendedor da vez" },
     crm: { t: "Pipeline", s: "Funil de leads — arraste entre as etapas, atribua e acompanhe" },
-    baseleads: { t: "Leads da base", s: "Base de leads distribuída por vendedor — com rendimento e disparo reservado" },
+    treinarIA: { t: "Treinar a IA", s: "Treinamento, base de conhecimento e dúvidas sem resposta" },
+    funilIA: { t: "Pipeline da IA", s: "Quem respondeu aos disparos, do primeiro oi até a matrícula" },
+    metricasIA: { t: "Métricas da IA", s: "Funil, vendedores e custo da IA" },
     agenda: { t: "Agenda", s: "Reuniões, ligações e visitas com os clientes — integrada ao Google Agenda" },
     vendas: { t: "Vendas", s: "Metas, ranking e todas as vendas do time" },
     desempenho: { t: "Desempenho", s: "Métricas e comissão de cada vendedor" },
@@ -503,17 +511,19 @@ export default function App() {
   // menu em grupos (só aparece o grupo que tiver pelo menos uma aba liberada pro perfil)
   const grupos = [
     { t: "Comercial", itens: [
-      (isGer || vendPode("crm")) && mod("crm") && { k: "crm", ic: I.pipe, label: "Pipeline" },
-      (isGer || vendPode("crm")) && mod("crm") && { k: "baseleads", ic: I.list, label: "Leads da base" },
+      (isGer || vendPode("crm")) && mod("crm") && { k: "crm", ic: I.pipe, label: "Pipeline", sub: true },
       !isSuporte && mod("agenda") && { k: "agenda", ic: I.calendar, label: "Agenda" },
       (isGer || vendPode("vendas")) && mod("vendas") && { k: "vendas", ic: I.trend, label: "Vendas" },
       (isGer || (isVend && !(acessoVend && acessoVend.desempenhoOculto))) && mod("desempenho") && { k: "desempenho", ic: I.medal, label: "Desempenho" },
     ] },
     { t: "Atendimento", itens: [
       !isSuporte && mod("caixa") && { k: "whatsapp", ic: I.wa, label: "Caixa de entrada" },
-      isGer && mod("disparo") && { k: "engenharia", ic: I.spark, label: "Engenharia de Vendas" },
       (isGer || isVend) && mod("disparo") && { k: "disparo", ic: I.send, label: "Disparo" },
       (isGer || isVend) && mod("caixa") && { k: "analiseia", ic: I.brilho, label: "Análise IA" },
+    ] },
+    { t: "Inteligência", itens: [
+      isGer && mod("disparo") && { k: "treinarIA", ic: I.spark, label: "Treinar a IA" },
+      isGer && mod("disparo") && { k: "metricasIA", ic: I.trend, label: "Métricas da IA" },
     ] },
     { t: "Gestão", itens: [
       isGer && mod("numeros") && { k: "numeros", ic: I.celular, label: "Números" },
@@ -523,7 +533,19 @@ export default function App() {
     ] },
   ].map((g) => ({ ...g, itens: g.itens.filter(Boolean) })).filter((g) => g.itens.length);
   const grupoAtual = (grupos.find((g) => g.itens.some((it) => it.k === view)) || {}).t || "";
-  const tit = titulos[view] || { t: "", s: "" };
+  const tit = view === "crm"
+    ? { t: "Pipeline" + ((pipelines.find((p) => p.id === pipelineAtual) || {}).nome ? " · " + (pipelines.find((p) => p.id === pipelineAtual) || {}).nome : ""), s: titulos.crm.s }
+    : (titulos[view] || { t: "", s: "" });
+  // a tela da Clara pede pra abrir algo do CRM (conversa, regras de quem recebe, números…)
+  function abrirDoClara(destino, id) {
+    if (destino === "conversa" && id) { setWaTarget({ chatId: id, numero: String(id).split("::").pop(), canal: "oficial" }); setView("whatsapp"); }
+    else if (destino === "equipe") setPassagemIA(true);
+    else if (destino === "integracoes") setView("numeros");
+    else if (destino === "campanhas") setView("disparo");
+    else if (destino === "inbox") setView("whatsapp");
+    else if (destino === "vendas") setView("vendas");
+    else showToast("Essa parte da Clara ainda não existe no CRM");
+  }
   const nomeUnidade = unidade && unidade !== "nao-configurada"
     ? ({ toledo: "Toledo", jesuitas: "Jesuítas" }[unidade] || unidade.charAt(0).toUpperCase() + unidade.slice(1))
     : "";
@@ -560,7 +582,10 @@ export default function App() {
           {grupos.map((g) => (
             <div key={g.t} className="nav-grupo">
               <div className="nav-grupo-t">{g.t}</div>
-              {g.itens.map((it) => <NavBtn key={it.k} ic={it.ic} label={it.label} badge={it.badge} active={view === it.k} onClick={() => setView(it.k)} />)}
+              {g.itens.map((it) => it.sub
+                ? <NavPipelines key={it.k} ic={it.ic} label={it.label} pipelines={pipelines} setPipelines={setPipelines} atual={view === "crm" ? pipelineAtual : view === "funilIA" ? "ia" : null} isGer={isGer} showToast={showToast}
+                    onAbrir={(p) => { if (p.tipo === "ia") setView("funilIA"); else { abrirPipeline(p.id); setView("crm"); } }} />
+                : <NavBtn key={it.k} ic={it.ic} label={it.label} badge={it.badge} active={view === it.k} onClick={() => setView(it.k)} />)}
             </div>
           ))}
         </nav>
@@ -594,6 +619,7 @@ export default function App() {
             )}
           </div>
         )}
+        {view !== "treinarIA" && view !== "funilIA" && (
         <div className="topbar">
           <div>
             {grupoAtual && <div className="crumb">{grupoAtual}</div>}
@@ -601,10 +627,14 @@ export default function App() {
             <div className="sub">{tit.s}</div>
           </div>
         </div>
-        <div className={"content" + (view === "whatsapp" ? " cheia" : "")}>
+        )}
+        <div className={"content" + (view === "whatsapp" ? " cheia" : view === "treinarIA" || view === "funilIA" ? " clara" : "")}>
           {view !== "whatsapp" && <LembreteFoto user={user} setUser={setUser} showToast={showToast} />}
           {view === "whatsapp" && !isSuporte && mod("caixa") && <WhatsApp user={user} showToast={showToast} target={waTarget} onTargetUsed={() => setWaTarget(null)} recarregarSol={carregarMinhasSol} onAbrirLead={(isGer || vendPode("crm")) && mod("crm") ? (id) => { setCrmAbrir(id); setView("crm"); } : null} />}
-          {view === "engenharia" && isGer && mod("disparo") && <EngenhariaVendas showToast={showToast} onAbrirConversa={(chatId) => { setWaTarget({ chatId, numero: String(chatId).split("::").pop(), canal: "oficial" }); setView("whatsapp"); }} />}
+          {view === "treinarIA" && isGer && <ClaraFrame rota="/" onAbrir={abrirDoClara} />}
+          {view === "funilIA" && <ClaraFrame rota="/funil" onAbrir={abrirDoClara} />}
+          {view === "metricasIA" && isGer && <div className="eng"><MetricasEng /></div>}
+          {passagemIA && <ModalPassagemIA onClose={() => setPassagemIA(false)} showToast={showToast} />}
           {view === "disparo" && (isGer || isVend) && mod("disparo") && <OficialDisparo isGer={isGer} showToast={showToast} preset={disparoPreset} onPresetUsado={() => setDisparoPreset(null)} />}
           {view === "numeros" && isGer && mod("numeros") && <OficialNumeros showToast={showToast} />}
           {view === "vendas" && (isGer || vendPode("vendas")) && mod("vendas") && <PainelVendas showToast={showToast} isGer={isGer} ehLider={ehLider} />}
@@ -614,8 +644,7 @@ export default function App() {
               onAbrirLead={(isGer || vendPode("crm")) && mod("crm") ? (id) => { setCrmAbrir(id); setView("crm"); } : null}
               onAbrirConversa={mod("caixa") ? (tel, nome) => { setWaTarget({ numero: tel, canal: "oficial", nome }); setView("whatsapp"); } : null} />
           )}
-          {view === "crm" && (isGer || vendPode("crm")) && mod("crm") && <OficialCRM showToast={showToast} isGer={isGer} abrirLeadId={crmAbrir} onLeadAberto={() => setCrmAbrir(null)} onAbrirWhats={(tel, canal, nome) => { setWaTarget({ numero: tel, canal, nome }); setView("whatsapp"); }} onDisparar={(preset) => { setDisparoPreset(preset); setView("disparo"); }} />}
-          {view === "baseleads" && (isGer || vendPode("crm")) && mod("crm") && <BaseLeads isGer={isGer} showToast={showToast} onDisparar={(preset) => { setDisparoPreset(preset); setView("disparo"); }} onAbrirWhats={(tel, canal, nome) => { setWaTarget({ numero: tel, canal, nome }); setView("whatsapp"); }} />}
+          {view === "crm" && (isGer || vendPode("crm")) && mod("crm") && <OficialCRM key={pipelineAtual} pipelineId={pipelineAtual} pipelineNome={(pipelines.find((p) => p.id === pipelineAtual) || {}).nome} showToast={showToast} isGer={isGer} abrirLeadId={crmAbrir} onLeadAberto={() => setCrmAbrir(null)} onAbrirWhats={(tel, canal, nome) => { setWaTarget({ numero: tel, canal, nome }); setView("whatsapp"); }} onDisparar={(preset) => { setDisparoPreset(preset); setView("disparo"); }} />}
           {view === "desempenho" && (isGer || (isVend && !(acessoVend && acessoVend.desempenhoOculto))) && mod("desempenho") && <Desempenho showToast={showToast} isGer={isGer} ehLider={ehLider} />}
           {view === "analiseia" && (isGer || isVend) && mod("caixa") && <AnaliseIAVendedor showToast={showToast} isGer={isGer} />}
           {view === "minhasSolicitacoes" && !isGer && !isSuporte && <PaginaMinhasSolicitacoes itens={minhasSol} recarregar={carregarMinhasSol} showToast={showToast} />}
@@ -668,7 +697,7 @@ function BuscaRapida({ telas, podeCRM, podeCaixa, onClose, onIrTela, onAbrirLead
   useEffect(() => { inputRef.current && inputRef.current.focus(); }, []);
   useEffect(() => {
     if (!podeCRM) { setLeads([]); return; }
-    api.ofCRM().then((d) => { setLeads(d.leads || []); setEtapas(d.etapas || []); }).catch(() => setLeads([]));
+    api.ofCRM("todos").then((d) => { setLeads(d.leads || []); setEtapas(d.etapas || []); }).catch(() => setLeads([]));
   }, [podeCRM]);
   // conversas: busca no servidor (com uma pausa curta enquanto a pessoa digita)
   useEffect(() => {
@@ -778,6 +807,113 @@ function NavBtn({ ic: Ico, label, active, onClick, badge }) {
       <span>{label}</span>
       {badge > 0 && <span className="nav-badge">{badge}</span>}
     </button>
+  );
+}
+
+/* v3.2: Pipeline com submenu (como na Clint): cada pipeline com renomear e apagar, e "+ Novo pipeline" */
+function NavPipelines({ ic: Ico, label, pipelines, setPipelines, atual, isGer, showToast, onAbrir }) {
+  const [aberto, setAberto] = useState(() => { try { return localStorage.getItem("instructiva_menu_pipelines") !== "fechado"; } catch (_) { return true; } });
+  const [menu, setMenu] = useState(null);         // id com o menu "⋯" aberto
+  const [editando, setEditando] = useState(null); // { id, nome } renomeando
+  const [novo, setNovo] = useState(null);         // texto do pipeline novo
+  const recarregar = () => api.ofPipelines().then((l) => setPipelines(Array.isArray(l) ? l : [])).catch(() => {});
+  useEffect(() => { try { localStorage.setItem("instructiva_menu_pipelines", aberto ? "aberto" : "fechado"); } catch (_) {} }, [aberto]);
+  useEffect(() => { if (!menu) return; const f = () => setMenu(null); document.addEventListener("click", f); return () => document.removeEventListener("click", f); }, [menu]);
+  async function renomear() {
+    const nome = (editando.nome || "").trim();
+    if (!nome) { setEditando(null); return; }
+    try { await api.ofPipelineRenomear(editando.id, nome); setEditando(null); recarregar(); showToast("✓ Pipeline renomeado"); } catch (e) { showToast(e.message); }
+  }
+  async function apagar(p) {
+    if (!confirm(`Apagar o pipeline "${p.nome}"?\n\nNenhum lead se perde: os ${p.total || 0} lead(s) dele voltam pro primeiro pipeline, na primeira coluna.`)) return;
+    try { const r = await api.ofPipelineApagar(p.id); recarregar(); showToast(`Pipeline apagado${r.leadsMovidos ? " · " + r.leadsMovidos + " lead(s) voltaram" : ""}`); if (atual === p.id) onAbrir(pipelines[0] || { id: "principal" }); } catch (e) { showToast(e.message); }
+  }
+  async function criar() {
+    const nome = (novo || "").trim();
+    if (!nome) { setNovo(null); return; }
+    try { const r = await api.ofPipelineCriar(nome); setNovo(null); await recarregar(); onAbrir(r.pipeline); showToast("✓ Pipeline criado"); } catch (e) { showToast(e.message); }
+  }
+  const lista = pipelines.length ? pipelines : [{ id: "principal", nome: "Comercial", fixo: true }];
+  return (
+    <div className={"nav-pipes" + (aberto ? " aberto" : "")}>
+      <button className={atual ? "active-pai" : ""} onClick={() => { if (!aberto) setAberto(true); else if (!atual) onAbrir(lista[0]); else setAberto(false); }} title={label}>
+        <Ico className="ico" /><span>{label}</span><I.chevron className="ico nav-pipes-seta" />
+      </button>
+      {aberto && (
+        <div className="nav-pipes-lista">
+          {lista.map((p) => (
+            <div key={p.id} className={"nav-pipe" + (atual === p.id ? " on" : "")}>
+              {editando && editando.id === p.id ? (
+                <input className="nav-pipe-input" autoFocus value={editando.nome} maxLength={40} onChange={(e) => setEditando({ ...editando, nome: e.target.value })}
+                  onKeyDown={(e) => { if (e.key === "Enter") renomear(); if (e.key === "Escape") setEditando(null); }} onBlur={renomear} />
+              ) : (
+                <button className="nav-pipe-nome" onClick={() => onAbrir(p)} title={p.nome}>
+                  <span className={"nav-pipe-ponto" + (p.tipo === "ia" ? " ia" : "")} />
+                  <span className="nav-pipe-txt">{p.nome}</span>
+                  {p.total > 0 && <span className="nav-pipe-n">{p.total > 999 ? Math.round(p.total / 100) / 10 + "k" : p.total}</span>}
+                </button>
+              )}
+              {isGer && !(editando && editando.id === p.id) && (
+                <button className="nav-pipe-mais" title="Opções do pipeline" onClick={(e) => { e.stopPropagation(); setMenu(menu === p.id ? null : p.id); }}>⋯</button>
+              )}
+              {menu === p.id && (
+                <div className="nav-pipe-menu" onClick={(e) => e.stopPropagation()}>
+                  <button onClick={() => { setMenu(null); setEditando({ id: p.id, nome: p.nome }); }}><I.nota className="ico" /> Renomear</button>
+                  {!p.fixo && <button className="perigo" onClick={() => { setMenu(null); apagar(p); }}><I.trash className="ico" /> Apagar</button>}
+                  {p.fixo && <div className="nav-pipe-menu-obs">{p.tipo === "ia" ? "O pipeline da IA não pode ser apagado" : "O primeiro pipeline não pode ser apagado"}</div>}
+                </div>
+              )}
+            </div>
+          ))}
+          {isGer && (novo !== null ? (
+            <input className="nav-pipe-input" autoFocus placeholder="Nome do pipeline" value={novo} maxLength={40} onChange={(e) => setNovo(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") criar(); if (e.key === "Escape") setNovo(null); }} onBlur={criar} />
+          ) : (
+            <button className="nav-pipe-novo" onClick={() => setNovo("")}><I.plus className="ico" /> Novo pipeline</button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* v3.2: as telas da Clara (Treinar a IA e Pipeline da IA) rodam aqui dentro, com o visual dela */
+function ClaraFrame({ rota, onAbrir }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const receber = (e) => {
+      if (!ref.current || e.source !== ref.current.contentWindow) return;
+      const d = e.data || {};
+      if (d.tipo === "abrir") onAbrir(d.destino, d.id);
+    };
+    window.addEventListener("message", receber);
+    // o tema (claro/escuro) acompanha o do CRM
+    const tema = () => { try { ref.current && ref.current.contentWindow.postMessage({ tipo: "tema", tema: document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light" }, "*"); } catch (_) {} };
+    const obs = new MutationObserver(tema);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => { window.removeEventListener("message", receber); obs.disconnect(); };
+  }, [onAbrir]);
+  return <iframe ref={ref} className="clara-frame" title="Clara" src={"/ia" + rota} />;
+}
+
+/* v3.2: regras da passagem da IA pro vendedor (prazo, horário, limite, aviso no WhatsApp pessoal) */
+function ModalPassagemIA({ onClose, showToast }) {
+  const [cfg, setCfg] = useState(null);
+  const [salvando, setSalvando] = useState(false);
+  useEffect(() => { api.engConfig().then(setCfg).catch((e) => showToast(e.message)); }, []);
+  async function salvar(parcial, msg) {
+    setSalvando(true);
+    try { setCfg(await api.engSalvarConfig(parcial)); showToast(msg || "✓ Salvo"); } catch (e) { showToast(e.message); } finally { setSalvando(false); }
+  }
+  return (
+    <Portal>
+      <div className="modal" onClick={(e) => e.target === e.currentTarget && onClose()}>
+        <div className="modal-box eng-modal">
+          <div className="modal-head"><h3>Quem recebe os leads da IA</h3><button className="crm-x" onClick={onClose}>✕</button></div>
+          {!cfg ? <div style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div> : <div className="eng"><EngRegras cfg={cfg} salvar={salvar} salvando={salvando} showToast={showToast} /></div>}
+        </div>
+      </div>
+    </Portal>
   );
 }
 
@@ -1885,372 +2021,6 @@ const BL_ETAPA = {
   matriculado: { lb: "Matriculado", cor: "#d97706" }, perdido: { lb: "Perdido", cor: "#ef4444" },
 };
 const BL_BTN_SEC = { border: "1px solid var(--line)", background: "var(--card)", color: "var(--text)", borderRadius: 10, padding: "9px 14px", fontSize: 13.5, fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" };
-function BLPill({ texto, cor, forte }) {
-  return <span style={{ fontSize: 11.5, fontWeight: 700, color: forte ? "#fff" : cor, background: forte ? cor : "transparent", border: "1px solid " + cor, borderRadius: 20, padding: "2px 9px", whiteSpace: "nowrap", display: "inline-block" }}>{texto}</span>;
-}
-function BLBarra({ pct }) {
-  const p = Math.max(0, Math.min(100, pct || 0));
-  return <div style={{ height: 7, borderRadius: 20, background: "var(--surface-2)", overflow: "hidden" }}><div style={{ width: p + "%", height: "100%", borderRadius: 20, background: "linear-gradient(90deg,#F26522,#16a34a)" }} /></div>;
-}
-function blRotuloSemana(s) { if (!s) return "Todas as semanas"; const p = String(s).split("-"); return p.length === 3 ? "Semana de " + p[2] + "/" + p[1] : s; }
-
-// Leitor esperto: entende nome e telefone em QUALQUER ordem, separados por
-// espaço, vírgula, tab ou ponto-e-vírgula (e o próprio CSV exportado).
-function blLerLeads(texto) {
-  const out = [], vistos = new Set();
-  const ok = (d) => d.length >= 10 && d.length <= 13;
-  for (const raw of String(texto || "").split(/\r?\n/)) {
-    const linha = raw.trim();
-    if (!linha) continue;
-    let tel = "", nome = "", email = "", curso = "";
-    if (/[;,\t]/.test(linha)) {
-      const campos = linha.split(/[;,\t]/).map((x) => x.trim().replace(/^"|"$/g, ""));
-      for (const c of campos) { const d = c.replace(/\D/g, ""); if (ok(d)) { tel = d; break; } }
-      email = campos.find((c) => /@/.test(c)) || "";
-      nome = campos.find((c) => /[A-Za-zÀ-ÿ]{2,}/.test(c) && !/@/.test(c) && c.replace(/\D/g, "").length < 8) || "";
-    } else {
-      const m = linha.match(/\d[\d\s().\-]{7,}\d/);
-      const d = (m ? m[0] : linha).replace(/\D/g, "");
-      if (ok(d)) { tel = d; nome = linha.replace(m ? m[0] : d, " ").replace(/[\d().\-]+/g, " ").replace(/\s+/g, " ").trim(); }
-    }
-    if (!ok(tel) || vistos.has(tel)) continue;
-    vistos.add(tel);
-    if (!/[A-Za-zÀ-ÿ]/.test(nome)) nome = "";
-    out.push({ telefone: tel, nome: nome.slice(0, 80), email: /@/.test(email) ? email.slice(0, 120) : "", curso: curso.slice(0, 120) });
-  }
-  return out;
-}
-
-function BaseLeads({ isGer = true, showToast, onDisparar, onAbrirWhats }) {
-  const [rend, setRend] = useState({ linhas: [], semanas: [] });
-  const [leads, setLeads] = useState([]);
-  const [semana, setSemana] = useState("");
-  const [fVend, setFVend] = useState("todos");
-  const [carregando, setCarregando] = useState(true);
-  const [addOpen, setAddOpen] = useState(false);
-  const [sel, setSel] = useState([]);
-  const [disp, setDisp] = useState(null); // { titulo, vendId, leads }
-
-  const carregar = () => {
-    setCarregando(true);
-    Promise.all([api.ofBaseRendimento(semana), api.ofBaseLeads(semana, isGer && fVend !== "todos" ? fVend : "")])
-      .then(([r, l]) => { setRend(r || { linhas: [], semanas: [] }); setLeads((l && l.leads) || []); })
-      .catch((e) => { showToast && showToast(e.message || "Erro ao carregar", "erro"); })
-      .finally(() => setCarregando(false));
-  };
-  useEffect(() => { carregar(); setSel([]); /* eslint-disable-next-line */ }, [semana, fVend]);
-
-  const tot = rend.linhas.reduce((a, x) => ({ total: a.total + x.total, disparados: a.disparados + x.disparados, responderam: a.responderam + x.responderam, matriculados: a.matriculados + x.matriculados }), { total: 0, disparados: 0, responderam: 0, matriculados: 0 });
-  const convGeral = tot.total ? Math.round((tot.matriculados / tot.total) * 1000) / 10 : 0;
-  const minha = !isGer ? (rend.linhas[0] || null) : null;
-
-  const abrirDisparar = (vendId, titulo) => {
-    const alvo = leads.filter((l) => (!vendId || l.vendedorId === vendId) && !l.respondeu);
-    if (!alvo.length) { showToast && showToast("Nenhum lead da base sem resposta pra disparar.", "erro"); return; }
-    setDisp({ titulo: titulo || "", vendId: vendId || null, leads: alvo });
-  };
-  const confirmarDisparar = (n) => {
-    const alvo = (disp.leads || []).slice(0, n);
-    onDisparar && onDisparar({ contatos: alvo.map((l) => ({ telefone: l.telefone, nome: l.nome })), vendedorDestino: isGer && disp.vendId ? disp.vendId : undefined });
-    setDisp(null);
-  };
-  const exportar = () => {
-    const q = ["token=" + encodeURIComponent(getToken()), semana ? "semana=" + encodeURIComponent(semana) : "", isGer && fVend !== "todos" ? "vendedorId=" + encodeURIComponent(fVend) : ""].filter(Boolean).join("&");
-    window.open("/api/oficial/base/exportar?" + q, "_blank");
-  };
-  const leadsVis = leads.slice(0, 300);
-  const toggleSel = (id) => setSel((xs) => xs.includes(id) ? xs.filter((x) => x !== id) : [...xs, id]);
-  const allSel = leadsVis.length > 0 && leadsVis.every((l) => sel.includes(l.id));
-  const toggleAll = () => setSel(allSel ? [] : leadsVis.map((l) => l.id));
-  const remover = async (excluir) => {
-    if (!sel.length) return;
-    if (excluir && !window.confirm("Excluir DE VEZ " + sel.length + " lead(s)? Isso apaga do CRM e não dá pra desfazer.")) return;
-    try { const r = await api.ofBaseRemover(sel, excluir); showToast && showToast(excluir ? ((r.excluidos || 0) + " lead(s) excluído(s)") : ((r.removidos || 0) + " tirado(s) da base"), "ok"); setSel([]); carregar(); }
-    catch (e) { showToast && showToast(e.message || "Erro", "erro"); }
-  };
-
-  return (
-    <div className="of-base">
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
-        <div style={{ color: "var(--muted)", fontSize: 13.5, maxWidth: 560 }}>
-          {isGer ? "Distribua leads por vendedor (ex.: 300 por semana) e acompanhe o rendimento de cada um nessa base." : "Sua base de leads — trabalhe e dispare só pra ela."}
-        </div>
-        {isGer && <button className="btn" onClick={() => setAddOpen(true)} style={{ display: "inline-flex", alignItems: "center", gap: 7 }}><I.plus className="ico-inline" /> Adicionar à base</button>}
-      </div>
-
-      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 18 }}>
-        <select className="input" value={semana} onChange={(e) => setSemana(e.target.value)} style={{ fontWeight: 600, minWidth: 180 }}>
-          <option value="">Todas as semanas</option>
-          {rend.semanas.map((s) => <option key={s} value={s}>{blRotuloSemana(s)}</option>)}
-        </select>
-        {isGer && (
-          <select className="input" value={fVend} onChange={(e) => setFVend(e.target.value)} style={{ fontWeight: 600, minWidth: 180 }}>
-            <option value="todos">Todos os vendedores</option>
-            {rend.linhas.filter((l) => l.vendedorId).map((l) => <option key={l.vendedorId} value={l.vendedorId}>{l.vendedorNome}</option>)}
-          </select>
-        )}
-        <button onClick={carregar} style={BL_BTN_SEC}><I.refresh className="ico-inline" /> Atualizar</button>
-        <button onClick={exportar} style={BL_BTN_SEC} title="Baixa uma planilha (CSV) da base — dá pra reimportar depois"><I.download className="ico-inline" /> Exportar planilha</button>
-        {!isGer && <button className="btn" onClick={() => abrirDisparar(null, "")} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><I.send className="ico-inline" /> Disparar pra base</button>}
-      </div>
-
-      {isGer && (
-        <div className="des-stats" style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 16, padding: "16px 8px", marginBottom: 20, display: "flex", boxShadow: "0 1px 2px rgba(15,23,42,.04)" }}>
-          <Stat label="Leads na base" valor={String(tot.total)} />
-          <Stat label="Disparados" valor={String(tot.disparados)} borda />
-          <Stat label="Responderam" valor={String(tot.responderam)} borda />
-          <Stat label="Matrículas" valor={String(tot.matriculados)} cor={DES.green} borda />
-          <Stat label="Conversão" valor={convGeral.toLocaleString("pt-BR") + "%"} cor={DES.green} borda />
-        </div>
-      )}
-
-      {carregando && !rend.linhas.length ? (
-        <div style={{ padding: 40, textAlign: "center", color: "var(--muted)" }}>Carregando…</div>
-      ) : !rend.linhas.length ? (
-        <div style={{ padding: 40, textAlign: "center", color: "var(--muted)", background: "var(--card)", border: "1px solid var(--line)", borderRadius: 16 }}>
-          {isGer ? "Nenhum lead na base ainda. Clique em “Adicionar à base” pra começar." : "Você ainda não tem leads na base."}
-        </div>
-      ) : (
-        <>
-          {isGer ? (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(min(420px,100%),1fr))", gap: 16, marginBottom: 22 }}>
-              {rend.linhas.map((v) => (
-                <div key={v.vendedorId || "sem"} style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 18, padding: 20, boxShadow: "0 1px 2px rgba(15,23,42,.04)" }}>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 14 }}>
-                    <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{v.vendedorNome}</div>
-                    {v.vendedorId && <button onClick={() => abrirDisparar(v.vendedorId, v.vendedorNome)} title="Disparar pros leads sem resposta dessa base" style={{ ...BL_BTN_SEC, padding: "6px 11px", fontSize: 12.5 }}><I.send className="ico-inline" /> Disparar</button>}
-                  </div>
-                  <div className="des-stats" style={{ display: "flex", marginBottom: 14 }}>
-                    <Stat label="Base" valor={String(v.total)} />
-                    <Stat label="Disparados" valor={String(v.disparados)} borda />
-                    <Stat label="Responderam" valor={String(v.responderam)} borda />
-                    <Stat label="Matrículas" valor={String(v.matriculados)} cor={DES.green} borda />
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <div style={{ flex: 1 }}><BLBarra pct={v.conversao} /></div>
-                    <div style={{ fontSize: 13, fontWeight: 800, color: DES.green, whiteSpace: "nowrap" }}>{(v.conversao || 0).toLocaleString("pt-BR")}% conv.</div>
-                  </div>
-                  <div style={{ marginTop: 10, fontSize: 12, color: "var(--faint)" }}>{v.emAndamento} em andamento · {v.novos} novos · {v.perdidos} perdidos{v.disparados ? " · " + (v.taxaResposta || 0).toLocaleString("pt-BR") + "% responderam o disparo" : ""}</div>
-                </div>
-              ))}
-            </div>
-          ) : minha ? (
-            <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 18, padding: 20, marginBottom: 22, maxWidth: 640 }}>
-              <div className="des-stats" style={{ display: "flex", marginBottom: 14 }}>
-                <Stat label="Minha base" valor={String(minha.total)} />
-                <Stat label="Disparados" valor={String(minha.disparados)} borda />
-                <Stat label="Responderam" valor={String(minha.responderam)} borda />
-                <Stat label="Matrículas" valor={String(minha.matriculados)} cor={DES.green} borda />
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <div style={{ flex: 1 }}><BLBarra pct={minha.conversao} /></div>
-                <div style={{ fontSize: 13, fontWeight: 800, color: DES.green }}>{(minha.conversao || 0).toLocaleString("pt-BR")}% conv.</div>
-              </div>
-            </div>
-          ) : null}
-
-          <div style={{ background: "var(--card)", border: "1px solid var(--line)", borderRadius: 16, overflow: "hidden" }}>
-            <div style={{ padding: "13px 18px", borderBottom: "1px solid var(--line)", fontWeight: 700, fontSize: 14, color: "var(--text)", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <BLPill texto="Base" cor="#8b5cf6" forte /> Leads da base <span style={{ color: "var(--faint)", fontWeight: 500 }}>({leads.length})</span>
-              {isGer && sel.length > 0 && (
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 8, marginLeft: "auto", flexWrap: "wrap" }}>
-                  <span style={{ color: "var(--muted)", fontWeight: 600, fontSize: 13 }}>{sel.length} selecionado(s)</span>
-                  <button onClick={() => remover(false)} style={{ ...BL_BTN_SEC, padding: "6px 11px", fontSize: 12.5 }}>Tirar da base</button>
-                  <button onClick={() => remover(true)} style={{ ...BL_BTN_SEC, padding: "6px 11px", fontSize: 12.5, color: "#dc2626", borderColor: "#f3b4b4" }}>Excluir de vez</button>
-                  <button onClick={() => setSel([])} style={{ ...BL_BTN_SEC, padding: "6px 11px", fontSize: 12.5 }}>Limpar</button>
-                </span>
-              )}
-            </div>
-            <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13.5 }}>
-                <thead><tr style={{ color: "var(--faint)", textAlign: "left" }}>
-                  {isGer && <th style={{ padding: "9px 10px", width: 34 }}><input type="checkbox" checked={allSel} onChange={toggleAll} title="Selecionar todos" /></th>}
-                  <th style={{ padding: "9px 18px", fontWeight: 600 }}>Nome</th>
-                  <th style={{ padding: "9px 10px", fontWeight: 600 }}>Telefone</th>
-                  <th style={{ padding: "9px 10px", fontWeight: 600 }}>Etapa</th>
-                  <th style={{ padding: "9px 10px", fontWeight: 600 }}>Status</th>
-                  {isGer && <th style={{ padding: "9px 10px", fontWeight: 600 }}>Vendedor</th>}
-                </tr></thead>
-                <tbody>
-                  {leadsVis.map((l) => {
-                    const et = { lb: l.etapaLb || (BL_ETAPA[l.etapa] && BL_ETAPA[l.etapa].lb) || l.etapa, cor: l.etapaCor || (BL_ETAPA[l.etapa] && BL_ETAPA[l.etapa].cor) || "#64748b" };
-                    return (
-                      <tr key={l.id} onClick={() => onAbrirWhats && onAbrirWhats(l.telefone, "oficial", l.nome)} style={{ borderTop: "1px solid var(--line)", cursor: onAbrirWhats ? "pointer" : "default", background: sel.includes(l.id) ? "var(--surface-2)" : "transparent" }}>
-                        {isGer && <td style={{ padding: "10px 10px" }} onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={sel.includes(l.id)} onChange={() => toggleSel(l.id)} /></td>}
-                        <td style={{ padding: "10px 18px", fontWeight: 600, color: "var(--text)" }}>{l.nome}</td>
-                        <td style={{ padding: "10px 10px", color: "var(--muted)", whiteSpace: "nowrap" }}>{l.telefone}</td>
-                        <td style={{ padding: "10px 10px" }}><BLPill texto={et.lb} cor={et.cor} /></td>
-                        <td style={{ padding: "10px 10px" }}>{l.respondeu ? <BLPill texto="Respondeu" cor="#16a34a" forte /> : l.disparado ? <BLPill texto="Disparado" cor="#3b82f6" /> : <span style={{ color: "var(--faint)" }}>—</span>}</td>
-                        {isGer && <td style={{ padding: "10px 10px", color: "var(--muted)", whiteSpace: "nowrap" }}>{l.vendedorNome || "—"}</td>}
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            {leads.length > 300 && <div style={{ padding: "10px 18px", color: "var(--faint)", fontSize: 12.5, borderTop: "1px solid var(--line)" }}>Mostrando os 300 mais recentes de {leads.length}. Filtre por semana pra ver os outros.</div>}
-          </div>
-        </>
-      )}
-
-      {addOpen && <ModalAddBase showToast={showToast} onClose={() => setAddOpen(false)} onDone={() => { setAddOpen(false); carregar(); }} />}
-      {disp && <ModalDispararBase titulo={disp.titulo} disponiveis={disp.leads.length} onConfirm={confirmarDisparar} onClose={() => setDisp(null)} />}
-    </div>
-  );
-}
-
-// escolhe pra quantos leads da base vai disparar, antes de levar pro Disparo
-function ModalDispararBase({ titulo, disponiveis, onConfirm, onClose }) {
-  const [qtd, setQtd] = useState(disponiveis);
-  const n = Math.max(1, Math.min(disponiveis, parseInt(qtd) || 0));
-  const atalhos = [50, 100, 200, 500].filter((x) => x < disponiveis);
-  return (
-    <div className="modal" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal-box">
-        <div className="modal-head"><b>Disparar pra base{titulo ? " — " + titulo : ""}</b><button className="crm-x" onClick={onClose}>✕</button></div>
-        <div style={{ padding: 20, display: "grid", gap: 16 }}>
-          <div style={{ color: "var(--muted)", fontSize: 14 }}>Tem <b style={{ color: "var(--text)" }}>{disponiveis}</b> lead(s) na base ainda <b>sem resposta</b>. Pra quantos você quer disparar agora?</div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <input className="input" type="number" min={1} max={disponiveis} value={qtd} onChange={(e) => setQtd(e.target.value)} style={{ width: 120, fontSize: 18, fontWeight: 700, textAlign: "center" }} />
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              {atalhos.map((x) => <button key={x} onClick={() => setQtd(x)} style={{ ...BL_BTN_SEC, padding: "6px 12px", fontSize: 13 }}>{x}</button>)}
-              <button onClick={() => setQtd(disponiveis)} style={{ ...BL_BTN_SEC, padding: "6px 12px", fontSize: 13 }}>Todos ({disponiveis})</button>
-            </div>
-          </div>
-          <div style={{ fontSize: 12.5, color: "var(--faint)" }}>Vai levar os <b style={{ color: "var(--muted)" }}>{n}</b> mais recentes pro Disparo, onde você escolhe o modelo e envia.</div>
-        </div>
-        <div className="modal-foot">
-          <button onClick={onClose} style={BL_BTN_SEC}>Cancelar</button>
-          <button className="btn" onClick={() => onConfirm(n)}>Continuar pro disparo →</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ModalAddBase({ showToast, onClose, onDone }) {
-  const [vends, setVends] = useState([]);
-  const [texto, setTexto] = useState("");
-  const [modo, setModo] = useState("cada");
-  const [nCada, setNCada] = useState(300);
-  const [sel, setSel] = useState([]);
-  const [cotas, setCotas] = useState({});
-  const [enviando, setEnviando] = useState(false);
-  const [resultado, setResultado] = useState(null);
-
-  useEffect(() => { api.ofVendedores().then((d) => setVends((d && d.vendedores) || d || [])).catch(() => setVends([])); }, []);
-
-  const leads = blLerLeads(texto);
-  const toggle = (id) => setSel((xs) => xs.includes(id) ? xs.filter((x) => x !== id) : [...xs, id]);
-  const totalPlano = modo === "cada" ? sel.length * (Number(nCada) || 0) : Object.values(cotas).reduce((a, q) => a + (Number(q) || 0), 0);
-
-  const enviar = async () => {
-    if (!leads.length) return showToast && showToast("Não achei nenhum telefone válido. Confira a lista.", "erro");
-    const body = { leads };
-    if (modo === "cada") {
-      if (!sel.length) return showToast && showToast("Escolha os vendedores.", "erro");
-      body.porVendedor = sel.map((id) => ({ vendedorId: id, qtd: Number(nCada) || 0 }));
-    } else {
-      const pv = Object.entries(cotas).filter((e) => Number(e[1]) > 0).map((e) => ({ vendedorId: e[0], qtd: Number(e[1]) }));
-      if (!pv.length) return showToast && showToast("Defina quantos pra cada vendedor.", "erro");
-      body.porVendedor = pv;
-    }
-    setEnviando(true);
-    try { const r = await api.ofBaseDistribuir(body); setResultado(r); showToast && showToast("Base atualizada!", "ok"); onDone && onDone(); }
-    catch (e) { showToast && showToast(e.message || "Erro ao distribuir", "erro"); }
-    finally { setEnviando(false); }
-  };
-
-  const lerArquivo = (e) => { const f = e.target.files && e.target.files[0]; if (f) f.text().then((t) => setTexto(t)).catch(() => showToast && showToast("Não consegui ler o arquivo.", "erro")); if (e.target) e.target.value = ""; };
-
-  return (
-    <div className="modal" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal-box grande">
-        <div className="modal-head"><b>Adicionar leads à base</b><button className="crm-x" onClick={onClose}>✕</button></div>
-        <div style={{ padding: 20, display: "grid", gap: 20, maxHeight: "72vh", overflow: "auto" }}>
-          {resultado ? (
-            <div style={{ display: "grid", gap: 12 }}>
-              <div style={{ fontWeight: 700, color: "var(--text)", fontSize: 15 }}>Pronto! ✅</div>
-              <div style={{ color: "var(--muted)", fontSize: 14 }}>{resultado.criados} criados · {resultado.atualizados} já existiam (viraram base) · {resultado.pulados} pulados{resultado.jaMatriculados ? " · " + resultado.jaMatriculados + " já matriculados (protegidos)" : ""}{resultado.semVendedor ? " · " + resultado.semVendedor + " sem cota" : ""}</div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{(resultado.porVendedor || []).map((p) => <span key={p.vendedorId} style={{ fontSize: 12.5, fontWeight: 700, color: "var(--text)", background: "var(--surface-2)", border: "1px solid var(--line)", borderRadius: 20, padding: "4px 11px" }}>{p.vendedorNome}: {p.total}</span>)}</div>
-              <div style={{ marginTop: 6 }}><button className="btn" onClick={onClose}>Fechar</button></div>
-            </div>
-          ) : (
-            <>
-              {/* PASSO 1 — a lista */}
-              <div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                  <span style={{ width: 22, height: 22, borderRadius: "50%", background: "var(--brand)", color: "#fff", fontSize: 12, fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>1</span>
-                  <b style={{ color: "var(--text)", fontSize: 14.5 }}>Cole ou suba a lista de leads</b>
-                </div>
-                <div style={{ fontSize: 12.5, color: "var(--muted)", marginBottom: 8 }}>Um por linha. Pode ser <b>nome e telefone em qualquer ordem</b> — ex.: <code style={{ background: "var(--surface-2)", padding: "1px 5px", borderRadius: 5 }}>Cassio Reis 44999998888</code>. Lê espaço, vírgula, tab ou planilha (CSV).</div>
-                <textarea className="input" value={texto} onChange={(e) => setTexto(e.target.value)} rows={7} placeholder={"Cassio Reis 44999998888\nMaria Souza 44988887777"} style={{ width: "100%", fontFamily: "inherit", resize: "vertical" }} />
-                <div style={{ marginTop: 8 }}>
-                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: "var(--brand)", fontWeight: 600, cursor: "pointer" }}>
-                    <I.download className="ico-inline" /> ou subir um arquivo (CSV/TXT)
-                    <input type="file" accept=".csv,.txt" style={{ display: "none" }} onChange={lerArquivo} />
-                  </label>
-                </div>
-                {/* prévia do que foi lido */}
-                {leads.length > 0 ? (
-                  <div style={{ marginTop: 10, background: "var(--surface-2)", border: "1px solid var(--line)", borderRadius: 12, padding: "11px 13px" }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: "#16a34a", marginBottom: 6 }}>✓ Li {leads.length} lead(s)</div>
-                    <div style={{ fontSize: 12.5, color: "var(--muted)", lineHeight: 1.7 }}>
-                      {leads.slice(0, 3).map((l, i) => <div key={i}><b style={{ color: "var(--text)" }}>{l.nome || "(sem nome)"}</b> · {l.telefone}</div>)}
-                      {leads.length > 3 && <div style={{ color: "var(--faint)" }}>…e mais {leads.length - 3}</div>}
-                    </div>
-                  </div>
-                ) : texto.trim() ? (
-                  <div style={{ marginTop: 10, fontSize: 13, color: "#dc2626", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "9px 12px" }}>Não achei telefone válido. Garanta o telefone <b>com DDD</b> (10 a 13 dígitos) em cada linha.</div>
-                ) : null}
-              </div>
-
-              {/* PASSO 2 — distribuir */}
-              <div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-                  <span style={{ width: 22, height: 22, borderRadius: "50%", background: "var(--brand)", color: "#fff", fontSize: 12, fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>2</span>
-                  <b style={{ color: "var(--text)", fontSize: 14.5 }}>Distribuir por vendedor</b>
-                </div>
-                <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
-                  <button className={modo === "cada" ? "btn" : ""} onClick={() => setModo("cada")} style={modo === "cada" ? {} : BL_BTN_SEC}>X pra cada vendedor</button>
-                  <button className={modo === "especifico" ? "btn" : ""} onClick={() => setModo("especifico")} style={modo === "especifico" ? {} : BL_BTN_SEC}>Quantos pra cada</button>
-                </div>
-                {modo === "cada" ? (
-                  <div style={{ display: "grid", gap: 10 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                      <input className="input" type="number" value={nCada} min={1} onChange={(e) => setNCada(e.target.value)} style={{ width: 90 }} />
-                      <span style={{ color: "var(--muted)", fontSize: 14 }}>pra cada vendedor marcado:</span>
-                    </div>
-                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                      {vends.map((v) => <button key={v.id} onClick={() => toggle(v.id)} style={{ cursor: "pointer", fontSize: 13, fontWeight: 600, color: sel.includes(v.id) ? "var(--text)" : "var(--muted)", borderRadius: 20, padding: "6px 13px", border: sel.includes(v.id) ? "1px solid var(--brand)" : "1px solid var(--line)", background: sel.includes(v.id) ? "var(--surface-2)" : "transparent" }}>{sel.includes(v.id) ? "✓ " : ""}{v.nome}{v.gerente ? " · Gerente" : ""}</button>)}
-                    </div>
-                  </div>
-                ) : (
-                  <div style={{ display: "grid", gap: 8 }}>
-                    {vends.map((v) => (
-                      <div key={v.id} style={{ display: "flex", alignItems: "center", gap: 10, justifyContent: "space-between" }}>
-                        <span style={{ color: "var(--text)", fontSize: 14 }}>{v.nome}{v.gerente ? <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: "var(--brand)", background: "var(--surface-2)", border: "1px solid var(--line)", borderRadius: 20, padding: "1px 7px" }}>Gerente</span> : ""}</span>
-                        <input className="input" type="number" min={0} value={cotas[v.id] || ""} placeholder="0" onChange={(e) => setCotas((c) => ({ ...c, [v.id]: e.target.value }))} style={{ width: 90 }} />
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div style={{ fontSize: 12.5, color: "var(--faint)", marginTop: 10 }}>Plano: <b style={{ color: "var(--muted)" }}>{totalPlano}</b> vaga(s) para <b style={{ color: "var(--muted)" }}>{leads.length}</b> lead(s).{leads.length > totalPlano ? " " + (leads.length - totalPlano) + " vão sobrar sem dono." : ""}</div>
-              </div>
-            </>
-          )}
-        </div>
-        {!resultado && (
-          <div className="modal-foot">
-            <button onClick={onClose} style={BL_BTN_SEC}>Cancelar</button>
-            <button className="btn" onClick={enviar} disabled={enviando || !leads.length}>{enviando ? "Distribuindo…" : "Adicionar " + (leads.length ? leads.length + " à base" : "à base")}</button>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
 function OficialDisparo({ isGer = true, showToast, preset = null, onPresetUsado }) {
   const [repasse, setRepasse] = useState(false);
   const [campanhas, setCampanhas] = useState([]);
@@ -8404,7 +8174,8 @@ function tarefaUrgente(t) {
   return t.quando <= fim.getTime();
 }
 
-function OficialCRM({ showToast, isGer = true, onAbrirWhats, onDisparar, abrirLeadId, onLeadAberto }) {
+function OficialCRM({ showToast, isGer = true, onAbrirWhats, onDisparar, abrirLeadId, onLeadAberto, pipelineId = "principal", pipelineNome }) {
+  setPipelineAtual(pipelineId); // v3.2: as chamadas do Pipeline vão pro pipeline aberto
   // relógio vivo: o "entrou há X min" dos cards se atualiza sozinho
   const [, setTique] = useState(0);
   useEffect(() => {
@@ -11080,7 +10851,7 @@ const MensagensOf = React.memo(function MensagensOf({ timeline, chatId, q, atual
   return out;
 });
 
-function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, onTargetUsed, onAbrirLead, meuNome }) {
+function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, onTargetUsed, onAbrirLead, meuNome, modoIA = false }) {
   const [chats, setChats] = useState([]);
   const [carregou, setCarregou] = useState(false);
   const [regVenda, setRegVenda] = useState(false);
@@ -11215,7 +10986,7 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
   // v2.5: busca dentro das mensagens (igual ao WhatsApp)
   const [achadosMsg, setAchadosMsg] = useState(null);
   const [buscandoMsg, setBuscandoMsg] = useState(false);
-  const [filtroVend, setFiltroVend] = useState("todos");
+  const [filtroVend, setFiltroVend] = useState(modoIA ? "ia" : "todos");
   // v2.7.6: vendedor escolhido no filtro vai pro servidor (lista e busca vêm só dele)
   const vendDoFiltro = filtroVend === "todos" ? null : filtroVend;
   useEffect(() => {
@@ -11694,12 +11465,6 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
   return (
     <div className={"of-inbox" + (sel || novaConv ? " tem-conversa" : "") + (ficha && conversa && !novaConv ? " com-ficha" : "")}>
       <div className="of-inbox-list">
-        {isGer && (
-          <div className="eng-abas-caixa" role="tablist">
-            <button type="button" className={filtroVend !== "ia" ? "on" : ""} onClick={() => filtroVend === "ia" && setFiltroVend("todos")}>Conversas</button>
-            <button type="button" className={filtroVend === "ia" ? "on" : ""} onClick={() => setFiltroVend("ia")}>🤖 IA</button>
-          </div>
-        )}
         <div className="of-inbox-search">
           <I.search className="ico" />
           <input placeholder="Buscar conversa ou mensagem" value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setBusca(""); }} />
@@ -12218,7 +11983,7 @@ function WhatsApp({ user, showToast, target, onTargetUsed, recarregarSol, onAbri
   const isGer = user.role === "gerente";
   const ehLider = user.role === "vendedor" && Array.isArray(user.lideradosIds) && user.lideradosIds.length > 0;
   const podeFiltrar = isGer || ehLider;
-  const [canalAba, setCanalAba] = useState(user.role === "gerente" ? "evolution" : "oficial"); // evolution | oficial
+  const [canalAba, setCanalAba] = useState("oficial"); // oficial | evolution | ia (v3.2: a IA tem aba própria)
   const [chats, setChats] = useState([]);
   const [usersMap, setUsersMap] = useState({});
   const [usersArr, setUsersArr] = useState([]);
@@ -12557,7 +12322,7 @@ function WhatsApp({ user, showToast, target, onTargetUsed, recarregarSol, onAbri
     if (loading) return;
     // veio do Pipeline pedindo um canal específico (oficial/não oficial)? troca de aba primeiro
     if (target.canal && target.canal !== canalAba) { setCanalAba(target.canal); return; }
-    if (canalAba === "oficial") return; // o alvo oficial é tratado pelo InboxOficial
+    if (canalAba !== "evolution") return; // o alvo oficial é tratado pelo InboxOficial
     if (alvoRef.current === target.numero) return;
     alvoRef.current = target.numero;
     const num = soDigitos(target.numero);
@@ -12598,13 +12363,18 @@ function WhatsApp({ user, showToast, target, onTargetUsed, recarregarSol, onAbri
   return (
     <div className="wa-page">
       <div className="canal-abas">
-        <button className={canalAba === "evolution" ? "canal-aba on" : "canal-aba"} onClick={() => setCanalAba("evolution")}>
-          <I.wa className="ico" /> {isGer ? "Não oficial (vendedores)" : "Não oficial"}
-        </button>
         <button className={canalAba === "oficial" ? "canal-aba on oficial" : "canal-aba oficial"} onClick={() => setCanalAba("oficial")}>
           <I.send className="ico" /> Oficial
         </button>
-        {canalAba !== "oficial" && !semEvolution && (
+        <button className={canalAba === "evolution" ? "canal-aba on" : "canal-aba"} onClick={() => setCanalAba("evolution")}>
+          <I.wa className="ico" /> {isGer ? "Não oficial (vendedores)" : "Não oficial"}
+        </button>
+        {isGer && (
+          <button className={canalAba === "ia" ? "canal-aba on ia" : "canal-aba ia"} onClick={() => setCanalAba("ia")}>
+            <I.spark className="ico" /> IA
+          </button>
+        )}
+        {canalAba === "evolution" && !semEvolution && (
           <div className="wa-toolbar">
             <div className="wa-toolbar-left">
               {isGer && (
@@ -12625,8 +12395,8 @@ function WhatsApp({ user, showToast, target, onTargetUsed, recarregarSol, onAbri
         )}
       </div>
 
-      {canalAba === "oficial" ? (
-        <InboxOficial isGer={isGer} ehLider={ehLider} showToast={showToast} onAbrirLead={onAbrirLead} meuNome={user.nome} onIrParaEvolution={() => setCanalAba("evolution")} target={target && target.canal === "oficial" ? target : null} onTargetUsed={onTargetUsed} />
+      {canalAba === "oficial" || canalAba === "ia" ? (
+        <InboxOficial key={canalAba} modoIA={canalAba === "ia"} isGer={isGer} ehLider={ehLider} showToast={showToast} onAbrirLead={onAbrirLead} meuNome={user.nome} onIrParaEvolution={() => setCanalAba("evolution")} target={target && target.canal === "oficial" ? target : null} onTargetUsed={onTargetUsed} />
       ) : semEvolution ? (
         <div className="wa-grid"><div className="wa-none">
           <I.wa className="ico" />
@@ -13784,106 +13554,6 @@ function AvisosIA({ onAbrir }) {
   );
 }
 
-function EngenhariaVendas({ showToast, onAbrirConversa }) {
-  const [aba, setAba] = useState("painel");
-  const [cfg, setCfg] = useState(null);
-  const [salvando, setSalvando] = useState(false);
-  const carregar = () => api.engConfig().then(setCfg).catch((e) => showToast(e.message));
-  useEffect(() => { carregar(); }, []);
-  async function salvar(parcial, msg) {
-    setSalvando(true);
-    try { const c = await api.engSalvarConfig(parcial); setCfg(c); showToast(msg || "✓ Salvo"); }
-    catch (e) { showToast(e.message); }
-    finally { setSalvando(false); }
-  }
-  if (!cfg) return <div className="panel" style={{ padding: 40, textAlign: "center" }}><span className="spin" /></div>;
-  const modelo = (cfg.modelos || []).find((m) => m.id === cfg.modeloConversa) || {};
-  const ABAS = [["painel", "Painel"], ["metricas", "Métricas"], ["ia", "IA"], ["treino", "Treinamento"], ["regras", "Regras e avisos"]];
-  return (
-    <div className="eng">
-      <div className={"eng-hero" + (cfg.ativa ? " on" : "")}>
-        <div className="eng-hero-txt">
-          <div className="eng-hero-eyebrow">{cfg.unidadeNome}</div>
-          <h2>A IA qualifica, o vendedor fecha</h2>
-          <p>A IA conversa com quem responde aos disparos, qualifica e, no primeiro sinal de interesse, passa pro vendedor da vez com uma nota. O vendedor só trabalha com quem já levantou a mão.</p>
-          <div className="eng-hero-chips">
-            <span><I.spark className="ico-inline" /> {modelo.nome || cfg.modeloConversa}</span>
-            <span className={cfg.dentroHorario ? "ok" : ""}><I.clock className="ico-inline" /> {cfg.dentroHorario ? "Time no horário agora" : "Fora do horário do time"}</span>
-            <span><I.users className="ico-inline" /> Prazo de resposta: {cfg.prazoMin} min</span>
-          </div>
-        </div>
-        <button type="button" className={"eng-switch" + (cfg.ativa ? " on" : "")} disabled={salvando}
-          onClick={() => { if (!cfg.ativa || confirm("Desligar a Engenharia de Vendas nesta unidade?\n\nAs conversas que a IA estava atendendo passam pro rodízio normal de vendedores.")) salvar({ ativa: !cfg.ativa }, cfg.ativa ? "Engenharia desligada" : "✓ Engenharia ligada"); }}>
-          <span className="eng-switch-bola" />
-          <b>{cfg.ativa ? "Ligada" : "Desligada"}</b>
-        </button>
-      </div>
-      <div className="eng-abas">
-        {ABAS.map(([k, lb]) => <button key={k} type="button" className={aba === k ? "on" : ""} onClick={() => setAba(k)}>{lb}</button>)}
-      </div>
-      {aba === "painel" && <PipelineIA onAbrirConversa={onAbrirConversa} />}
-      {aba === "metricas" && <MetricasEng />}
-      {aba === "ia" && <EngIA cfg={cfg} salvar={salvar} salvando={salvando} showToast={showToast} />}
-      {aba === "treino" && <EngTreino cfg={cfg} salvar={salvar} salvando={salvando} />}
-      {aba === "regras" && <EngRegras cfg={cfg} salvar={salvar} salvando={salvando} showToast={showToast} />}
-    </div>
-  );
-}
-
-function PipelineIA({ onAbrirConversa }) {
-  const [dados, setDados] = useState(null);
-  const [dias, setDias] = useState(30);
-  const [camp, setCamp] = useState("");
-  const carregar = () => api.engPipeline(dias, camp).then(setDados).catch(() => {});
-  useEffect(() => { carregar(); const t = setInterval(carregar, 20000); return () => clearInterval(t); }, [dias, camp]);
-  if (!dados) return <div className="panel" style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div>;
-  return (
-    <div>
-      <div className="eng-filtros">
-        <select className="select" value={dias} onChange={(e) => setDias(Number(e.target.value))}>
-          {[1, 7, 30, 90].map((d) => <option key={d} value={d}>{d === 1 ? "Hoje" : "Últimos " + d + " dias"}</option>)}
-        </select>
-        <select className="select" value={camp} onChange={(e) => setCamp(e.target.value)}>
-          <option value="">Todos os disparos com IA</option>
-          {(dados.campanhas || []).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
-        </select>
-      </div>
-      <div className="eng-kanban">
-        {dados.colunas.map((col) => (
-          <div key={col.k} className={"eng-col c-" + col.k}>
-            <div className="eng-col-h"><span>{col.lb}</span><b>{col.total}</b></div>
-            <div className="eng-col-cards">
-              {col.k === "aguardando" ? (
-                <div className="eng-col-vazio">{col.total ? col.total + " contato(s) receberam o disparo e ainda não responderam." : "Nenhum disparo esperando resposta."}</div>
-              ) : col.cards.length === 0 ? (
-                <div className="eng-col-vazio">Nada aqui por enquanto.</div>
-              ) : col.cards.map((c) => {
-                const rest = c.prazoEm && !c.atendido ? engMinRestantes(c.prazoEm) : null;
-                return (
-                  <button key={c.chatId} type="button" className="eng-card" onClick={() => onAbrirConversa(c.chatId)}>
-                    <div className="eng-card-nome">{c.nome || c.numero}</div>
-                    {c.resumo && <div className="eng-card-resumo">{c.resumo}</div>}
-                    <div className="eng-card-chips">
-                      {c.interesse && <span className={"i-" + c.interesse}>{ENG_INTERESSE[c.interesse]}</span>}
-                      {c.cidade && <span>📍 {c.cidade}</span>}
-                      {c.vendedor && <span>👤 {c.vendedor.split(" ")[0]}</span>}
-                      {c.venda > 0 && <span className="ok">{engReais(c.venda)}</span>}
-                      {rest != null && <span className={rest <= 1 ? "urg" : ""}>⏱️ {rest > 0 ? rest + " min" : "estourando"}</span>}
-                      {c.atendido && col.k === "com_vendedor" && <span className="ok">✓ atendido</span>}
-                      {c.motivo && <span>{c.motivo.replace(/_/g, " ")}</span>}
-                      {c.erro && <span className="urg">IA com erro</span>}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 function MetricasEng() {
   const [d, setD] = useState(null);
   const [dias, setDias] = useState(30);
@@ -13973,127 +13643,6 @@ function MetricasEng() {
           </div>
         )}
       </div>
-    </div>
-  );
-}
-
-function EngIA({ cfg, salvar, salvando, showToast }) {
-  const [conversa, setConversa] = useState(cfg.modeloConversa);
-  const [leitura, setLeitura] = useState(cfg.modeloLeitura);
-  const [chaves, setChaves] = useState({ gemini: cfg.chaves.gemini || "", openai: cfg.chaves.openai || "", claude: cfg.chaves.claude || "" });
-  const prov = { claude: "Claude (Anthropic)", openai: "GPT (OpenAI)", gemini: "Gemini (Google)" };
-  // custo estimado de uma conversa de qualificação (~4 respostas, ~1.500 tokens de entrada e ~120 de saída cada)
-  const custoConversa = (m) => (4 * (1500 * m.entrada + 120 * m.saida)) / 1e6 * 5.5;
-  const temChave = (p) => !!(cfg.chavesNoServidor[p] || (chaves[p] && chaves[p].length > 4));
-  return (
-    <div className="eng-grid2">
-      <div className="panel">
-        <div className="panel-h"><h3>Qual IA conversa com os leads</h3><span className="panel-sub">dá pra trocar quando quiser</span></div>
-        <div className="eng-modelos">
-          {cfg.modelos.map((m) => (
-            <label key={m.id} className={"eng-modelo" + (conversa === m.id ? " on" : "") + (!temChave(m.provedor) ? " sem-chave" : "")}>
-              <input type="radio" name="mconv" checked={conversa === m.id} onChange={() => setConversa(m.id)} />
-              <div>
-                <b>{m.nome}</b><span>{prov[m.provedor]} · {m.resumo}</span>
-                {!temChave(m.provedor) && <em>Falta a chave {m.provedor === "gemini" ? "do Gemini" : m.provedor === "claude" ? "do Claude" : "da OpenAI"}</em>}
-              </div>
-              <strong>{engReais(custoConversa(m) * 1000)}<small>/mil conversas</small></strong>
-            </label>
-          ))}
-        </div>
-        <div className="eng-campo">
-          <label>IA que lê e resume (análises e avaliação de atendimento)</label>
-          <select className="select" value={leitura} onChange={(e) => setLeitura(e.target.value)}>
-            {cfg.modelos.map((m) => <option key={m.id} value={m.id}>{m.nome} · {prov[m.provedor]}</option>)}
-          </select>
-        </div>
-        <div className="eng-campo">
-          <label>Chaves (opcional: as que já estão no servidor continuam valendo)</label>
-          {["gemini", "openai", "claude"].map((p) => (
-            <div key={p} className="eng-chave">
-              <span>{prov[p]}{cfg.chavesNoServidor[p] ? " ✓ já configurada" : ""}</span>
-              <input className="input" type="password" autoComplete="off" placeholder={p === "gemini" ? "Cole aqui a chave do Google AI Studio" : "Opcional"} value={chaves[p]} onChange={(e) => setChaves({ ...chaves, [p]: e.target.value })} />
-            </div>
-          ))}
-        </div>
-        <button type="button" className="btn btn-primary" disabled={salvando} onClick={() => salvar({ modeloConversa: conversa, modeloLeitura: leitura, chaves })}>Salvar escolha da IA</button>
-        <p className="eng-nota-rodape">Gasto com IA até agora nesta unidade: <b>US$ {(cfg.uso && cfg.uso.usd || 0).toFixed(2)}</b> ({cfg.uso ? cfg.uso.respostas : 0} respostas).</p>
-      </div>
-      <SimuladorIA showToast={showToast} modeloAtual={conversa} />
-    </div>
-  );
-}
-
-function SimuladorIA({ showToast, modeloAtual }) {
-  const ABERTURA = "Oi! Aqui é da Escola Instructiva 😊 Você já pensou em trabalhar com conserto de celular?";
-  const [msgs, setMsgs] = useState([{ papel: "ia", texto: ABERTURA }]);
-  const [txt, setTxt] = useState("");
-  const [pensando, setPensando] = useState(false);
-  const [info, setInfo] = useState(null);
-  const fimRef = useRef(null);
-  useEffect(() => { fimRef.current && fimRef.current.scrollIntoView({ block: "end" }); }, [msgs, pensando]);
-  async function enviar() {
-    const t = txt.trim(); if (!t || pensando) return;
-    const nova = [...msgs, { papel: "lead", texto: t }];
-    setMsgs(nova); setTxt(""); setPensando(true);
-    try {
-      const r = await api.engSimular({ mensagens: nova, modelo: modeloAtual });
-      setMsgs([...nova, ...(r.partes || []).map((p) => ({ papel: "ia", texto: p }))]);
-      setInfo(r);
-    } catch (e) { showToast(e.message); }
-    finally { setPensando(false); }
-  }
-  return (
-    <div className="panel eng-sim">
-      <div className="panel-h"><h3>Testar a IA</h3><button type="button" className="btn btn-sm" onClick={() => { setMsgs([{ papel: "ia", texto: ABERTURA }]); setInfo(null); }}>Recomeçar</button></div>
-      <p className="panel-sub" style={{ padding: "0 18px" }}>Converse como se fosse um lead. Nada vai pro WhatsApp.</p>
-      <div className="eng-sim-msgs">
-        {msgs.map((m, i) => <div key={i} className={"eng-sim-m " + m.papel}>{m.texto}</div>)}
-        {pensando && <div className="eng-sim-m ia digitando"><span /><span /><span /></div>}
-        <div ref={fimRef} />
-      </div>
-      {info && (
-        <div className="eng-sim-info">
-          {info.passou && <span className="ok">✓ Passaria pro vendedor</span>}
-          {info.encerrou && <span>Encerrou a conversa</span>}
-          {(info.acoes || []).length > 0 && <span>Ações: {info.acoes.map((a) => a.nome.replace(/_/g, " ")).join(", ")}</span>}
-          <span>Custo desta resposta: US$ {(info.custoUSD || 0).toFixed(5)}</span>
-        </div>
-      )}
-      <div className="eng-sim-in">
-        <input className="input" placeholder="Escreva como se fosse o lead…" value={txt} onChange={(e) => setTxt(e.target.value)} onKeyDown={(e) => e.key === "Enter" && enviar()} />
-        <button type="button" className="btn btn-primary" disabled={pensando || !txt.trim()} onClick={enviar}>Enviar</button>
-      </div>
-    </div>
-  );
-}
-
-function EngTreino({ cfg, salvar, salvando }) {
-  const [t, setT] = useState({ ...cfg.treinamento, perguntas: [...(cfg.treinamento.perguntas || [])] });
-  const [nome, setNome] = useState(cfg.nomeIA);
-  const [fora, setFora] = useState(cfg.mensagemForaHorario);
-  const setP = (i, v) => setT({ ...t, perguntas: t.perguntas.map((p, k) => (k === i ? v : p)) });
-  return (
-    <div className="panel eng-form">
-      <div className="panel-h"><h3>Treinamento da IA</h3><span className="panel-sub">o que ela sabe e como ela fala</span></div>
-      <div className="eng-campo"><label>Nome que a IA usa</label><input className="input" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Ana" /></div>
-      <div className="eng-campo"><label>Sobre a escola e os cursos</label><textarea className="input" rows={5} value={t.sobre} onChange={(e) => setT({ ...t, sobre: e.target.value })} /></div>
-      <div className="eng-campo">
-        <label>Perguntas de qualificação (uma por mensagem; não precisa responder todas)</label>
-        {t.perguntas.map((p, i) => (
-          <div key={i} className="eng-pergunta">
-            <span>{i + 1}</span>
-            <input className="input" value={p} onChange={(e) => setP(i, e.target.value)} />
-            <button type="button" className="btn btn-sm" onClick={() => setT({ ...t, perguntas: t.perguntas.filter((_, k) => k !== i) })} title="Tirar">✕</button>
-          </div>
-        ))}
-        {t.perguntas.length < 12 && <button type="button" className="btn btn-sm" onClick={() => setT({ ...t, perguntas: [...t.perguntas, ""] })}><I.plus className="ico" /> Adicionar pergunta</button>}
-      </div>
-      <div className="eng-campo"><label>Jeito de falar</label><textarea className="input" rows={3} value={t.jeito} onChange={(e) => setT({ ...t, jeito: e.target.value })} /></div>
-      <div className="eng-campo"><label>O que a IA nunca faz</label><textarea className="input" rows={3} value={t.nunca} onChange={(e) => setT({ ...t, nunca: e.target.value })} /></div>
-      <div className="eng-campo"><label>Mensagem para quem se interessa fora do horário</label><textarea className="input" rows={2} value={fora} onChange={(e) => setFora(e.target.value)} /></div>
-      <div className="eng-campo"><label>Instruções extras (opcional)</label><textarea className="input" rows={3} value={t.extra} onChange={(e) => setT({ ...t, extra: e.target.value })} placeholder="Ex.: se perguntarem de energia solar, diga que temos curso também." /></div>
-      <button type="button" className="btn btn-primary" disabled={salvando} onClick={() => salvar({ nomeIA: nome, treinamento: { ...t, perguntas: t.perguntas.filter((p) => p.trim()) }, mensagemForaHorario: fora }, "✓ Treinamento salvo")}>Salvar treinamento</button>
     </div>
   );
 }
