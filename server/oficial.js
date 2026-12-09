@@ -3110,7 +3110,11 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     }
 
     // responde já e dispara em background (não trava a tela)
-    res.json({ ok: true, campanhaId: campanha.id, total: contatos.length });
+    // v3.4.3: no disparo com a IA, já conta quem vai ser pulado (pediu pra sair, já é aluno, já está com um vendedor)
+    if (campanha.destinoLeads === "ia") {
+      const pul = engenharia.filtrarContatos(campanha);
+      res.json({ ok: true, campanhaId: campanha.id, total: campanha.pendentes.length, pulados: pul, ia: campanha.agenteNome || "" });
+    } else res.json({ ok: true, campanhaId: campanha.id, total: contatos.length });
     dispararCampanhaAgora(campanha);
   });
 

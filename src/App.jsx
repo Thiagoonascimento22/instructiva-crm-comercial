@@ -2711,6 +2711,15 @@ function ModalDisparo({ isGer = true, numeros, showToast, onClose, onDone, prese
         agenteId: destinoLeads === "ia" && iaEscolhida ? iaEscolhida.id : undefined,
       });
       if (r.agendadoPara) showToast(`Disparo agendado para ${new Date(r.agendadoPara).toLocaleString("pt-BR")} · ${r.total} contato(s)`);
+      else if (r.pulados) {
+        const p = r.pulados, partes = [];
+        if (p.emAtendimento) partes.push(p.emAtendimento + " já em atendimento com um vendedor");
+        if (p.clientes) partes.push(p.clientes + " já " + (p.clientes > 1 ? "são alunos" : "é aluno"));
+        if (p.saiu) partes.push(p.saiu + " pediu pra sair");
+        const motivo = partes.length ? " Pulados: " + partes.join(", ") + "." : "";
+        if (!r.total) { alert("Ninguém recebeu esse disparo com a IA." + motivo + "\n\nPara testar com o seu número: abra a conversa dele na Caixa de entrada, clique em Encerrar atendimento e dispare de novo."); }
+        else showToast(`Disparo com a IA${r.ia ? " (" + r.ia + ")" : ""} para ${r.total} contato(s).${motivo}`);
+      }
       else showToast(`Disparo iniciado para ${r.total} contato(s)!`);
       onDone();
     } catch (e) { showToast(e.message); }
