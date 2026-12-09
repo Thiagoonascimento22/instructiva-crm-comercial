@@ -157,6 +157,7 @@ export const api = {
   ofExcluirCampanha: (id, apagarConversas) => req("DELETE", "/api/oficial/campanhas/" + id + (apagarConversas ? "?conversas=1" : "")),
   // v3.1: Engenharia de Vendas
   engConfig: () => req("GET", "/api/eng/config"),
+  iaAgentes: () => req("GET", "/api/ia/agentes"),
   engSalvarConfig: (dados) => req("PUT", "/api/eng/config", dados),
   engVendedores: () => req("GET", "/api/eng/vendedores"),
   engSalvarVendedor: (id, dados) => req("PUT", "/api/eng/vendedores/" + encodeURIComponent(id), dados),

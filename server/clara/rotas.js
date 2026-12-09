@@ -93,7 +93,7 @@ export function instalarRotasClara({ app, db, salvar, auth, gerenteOnly, podeVer
     if (typeof b.nome === "string") { const n = b.nome.trim().slice(0, 100); if (!n) return erro(res, 400, "Dê um nome para a IA"); a.nome = n; }
     if (b.modelo !== undefined) { if (!infoModelo(b.modelo)) return erro(res, 400, "Modelo de IA desconhecido"); a.modelo = b.modelo; }
     if (b.config && typeof b.config === "object") a.config = eng.normalizarConfig(b.config);
-    if (typeof b.instrucoes_extra === "string") a.instrucoes_extra = b.instrucoes_extra.slice(0, 20000);
+    if (typeof b.instrucoes_extra === "string") a.instrucoes_extra = b.instrucoes_extra.slice(0, 60000);
     if (b.buffer_segundos !== undefined) { const n = inteiro(b.buffer_segundos, 0, 120); if (n == null) return erro(res, 400, "A espera para juntar mensagens vai de 0 a 120 segundos"); a.buffer_segundos = n; }
     if (b.max_historico !== undefined) { const n = inteiro(b.max_historico, 4, 100); if (n == null) return erro(res, 400, "O histórico vai de 4 a 100 mensagens"); a.max_historico = n; }
     for (const k of ["silencio_inicio", "silencio_fim"]) if (b[k] !== undefined) {
@@ -190,7 +190,7 @@ export function instalarRotasClara({ app, db, salvar, auth, gerenteOnly, podeVer
     const notas = (e.atividades || []).filter((a) => a.tipo === "nota").length + (c.notas || []).filter((n) => n.tipo === "obs" && !n.viaClara).length;
     return {
       id: c.id, etapa_id: et ? et.id : null, etapa_travada: !!e.etapaTravada, etapa_motivo: e.etapaMotivo || null,
-      ia_ativa: !!(e.estado === "qualificando" && !e.iaPausada && eng.ativa()), valor: e.valor != null ? e.valor : (venda ? venda.valor : null),
+      ia_ativa: !!(e.estado === "qualificando" && !e.iaPausada && eng.iaDoChat(c)), valor: e.valor != null ? e.valor : (venda ? venda.valor : null),
       ultima_mensagem_em: iso(ult && ult.ts), ultima_previa: ult ? String(ult.content || "").slice(0, 120) : null, nao_lidas: c.naoLidas || 0,
       temperatura: e.temperatura || (e.nota ? ({ alto: "quente", medio: "morno", baixo: "frio" })[e.nota.interesse] : null) || null,
       nota_lead: e.notaLead != null ? e.notaLead : null, produto_interesse: e.produtoInteresse || null, forma_pagamento: e.formaPagamento || null,

@@ -3052,8 +3052,11 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     }
 
     // v3.1: "ia" = a Engenharia de Vendas conversa e qualifica (só gerente, com a Engenharia ligada)
-    if (b.destinoLeads === "ia" && (req.user.role !== "gerente" || !engenharia.ativa())) {
-      return res.status(400).json({ error: "Ligue a Engenharia de Vendas antes de disparar com a IA." });
+    // v3.4.1: escolhe QUAL IA atende o disparo (uma por curso); sem escolha, a IA principal
+    const agDisparo = b.destinoLeads === "ia" ? (b.agenteId ? engenharia.agentePorId(String(b.agenteId)) : engenharia.agentePadrao()) : null;
+    if (b.destinoLeads === "ia" && req.user.role !== "gerente") return res.status(403).json({ error: "Só o gerente dispara com a IA." });
+    if (b.destinoLeads === "ia" && (!agDisparo || !agDisparo.ativo)) {
+      return res.status(400).json({ error: "Ligue essa IA antes de disparar com ela (Treinar a IA › Avançado › IA ativa)." });
     }
     const iaCampanha = null;
 
@@ -3074,6 +3077,8 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
       template: templateName,
       idioma,
       iaId: iaCampanha ? iaCampanha.id : null,
+      agenteId: agDisparo ? agDisparo.id : null,
+      agenteNome: agDisparo ? agDisparo.nome : null,
       iaNome: iaCampanha ? iaCampanha.nome : null,
       // v3.1: texto do disparo (a IA precisa saber o que a escola mandou) e ritmo do disparo com IA
       textoDisparo: String(b.textoPreview || "").slice(0, 1500),

@@ -126,7 +126,8 @@ export function instalarEngenharia(ctx) {
   }
   // ligada = a IA padrão está ativa (o interruptor "IA ativa" do treinamento)
   const agentePadrao = () => cfg().agentes.find((a) => a.padrao) || cfg().agentes[0];
-  const ativa = () => { const a = agentePadrao(); return !!(a && a.ativo); };
+  const ativa = () => (cfg().agentes || []).some((a) => a && a.ativo);
+  const iaDoChat = (chat) => { const a = agenteDe(chat); return !!(a && a.ativo); };
   function unidadeNome() {
     const u = String(process.env.UNIDADE || "").toLowerCase();
     return u === "toledo" ? "Instructiva Cursos" : u === "jesuitas" ? "Instructiva Academy" : "Escola Instructiva";
@@ -289,7 +290,7 @@ export function instalarEngenharia(ctx) {
       if (e.primeiraRespostaVendedorEm && !e.leadRespondeuVendedorEm) { e.leadRespondeuVendedorEm = Date.now(); salvar(); }
       return false;
     }
-    if (!ativa()) return false; // desligada: a conversa segue a distribuição normal
+    if (!iaDoChat(chat)) return false; // a IA dessa conversa está desligada: segue a distribuição normal
     if (e.estado === "aguardando" || e.estado === "sem_interesse" || e.estado === "saiu") {
       if (e.estado === "saiu") delete cfg().optout[chaveFone(chat.numero)];
       if (e.estado === "aguardando") { e.respondeuEm = Date.now(); registrarAtividade(chat, { tipo: "respondeu", autor: "sistema", descricao: "O lead respondeu o disparo" }); }
@@ -316,7 +317,7 @@ export function instalarEngenharia(ctx) {
   }
   const leituras = new Map();
   function agendarLeitura(chat) {
-    if (!chat || !chat.eng || !ativa()) return;
+    if (!chat || !chat.eng || !iaDoChat(chat)) return;
     clearTimeout(leituras.get(chat.id));
     leituras.set(chat.id, setTimeout(() => {
       leituras.delete(chat.id);
@@ -780,8 +781,8 @@ export function instalarEngenharia(ctx) {
           avisarGerentes(chat, "Lead quente sem atendimento: nenhum vendedor respondeu a tempo (" + e.tentativas.length + " tentativa" + (e.tentativas.length > 1 ? "s" : "") + ")");
         }
         mudou = true;
-      } else if (e.estado === "fila" && ativa()) fila.push(chat);
-      else if (e.estado === "qualificando" && ativa() && !processando.has(chat.id) && !agendadas.has(chat.id)) {
+      } else if (e.estado === "fila" && iaDoChat(chat)) fila.push(chat);
+      else if (e.estado === "qualificando" && iaDoChat(chat) && !processando.has(chat.id) && !agendadas.has(chat.id)) {
         // conversa parada: o lead falou e ninguém respondeu (ex.: o servidor reiniciou no meio)
         const ult = ultimaDoLead(chat);
         if (ult && agora - (ult.m.ts || 0) > 90000 && agora - (ult.m.ts || 0) < 20 * 3600000 && !(chat.mensagens || []).slice(ult.i + 1).some((m) => m.role === "me") && (!e.erro || agora - e.erro.em > 60000)) agendarResposta(chat, 0);
@@ -1153,6 +1154,6 @@ Regras:
     // v3.2: usado pelas telas da Clara (server/clara/rotas.js)
     agentes, agentePorId, agentePadrao, novoAgente, normalizarConfig, agenteDe, etapasIA, etapaPorId, etapaDe, etapaEntradaIA,
     moverEtapa, registrarAtividade, contatoDe, simular, promptCompleto, analisar, atribuir, avisarVendedor, escolherVendedor,
-    marcarSaiu, chaveFone, vendasPorFone, vendaDoChat, dentroHorario, unidadeNome, chaves, kb, agendarResposta,
+    marcarSaiu, chaveFone, vendasPorFone, vendaDoChat, dentroHorario, unidadeNome, chaves, kb, agendarResposta, iaDoChat,
   };
 }

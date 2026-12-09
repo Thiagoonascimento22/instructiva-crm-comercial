@@ -2605,6 +2605,17 @@ function ModalDisparo({ isGer = true, numeros, showToast, onClose, onDone, prese
   // v3.1: Engenharia de Vendas ligada? (aí aparece a opção "a IA qualifica")
   const [engAtiva, setEngAtiva] = useState(false);
   useEffect(() => { if (isGer) api.engConfig().then((c) => setEngAtiva(!!(c && c.ativa))).catch(() => setEngAtiva(false)); }, [isGer]);
+  // v3.4.1: uma IA por curso — escolhe qual IA atende esse disparo (só as ligadas)
+  const [iasAtivas, setIasAtivas] = useState([]);
+  const [agenteDisparo, setAgenteDisparo] = useState("");
+  useEffect(() => {
+    if (!isGer) return;
+    api.iaAgentes().then((l) => {
+      const at = (Array.isArray(l) ? l : []).filter((a) => a.ativo);
+      setIasAtivas(at);
+      setAgenteDisparo((v) => v || ((at.find((a) => a.padrao) || at[0] || {}).id || ""));
+    }).catch(() => setIasAtivas([]));
+  }, [isGer]);
 
   // todos os templates (inclusive os que a Meta ainda está aprovando) — pra mostrar o status da versão com imagem
   const [todosTpl, setTodosTpl] = useState([]);
@@ -2696,6 +2707,7 @@ function ModalDisparo({ isGer = true, numeros, showToast, onClose, onDone, prese
         pularRecebidos, agendarPara: agendarPara || undefined, destinoLeads,
         textoPreview: template && template.texto ? aplicarVariaveis(template.texto, variaveisDoContato(varsCfg, "")) : "",
         vendedorDestino: destinoLeads === "vendedor" ? (vendedorDestino || null) : null,
+        agenteId: destinoLeads === "ia" ? (agenteDisparo || undefined) : undefined,
       });
       if (r.agendadoPara) showToast(`Disparo agendado para ${new Date(r.agendadoPara).toLocaleString("pt-BR")} · ${r.total} contato(s)`);
       else showToast(`Disparo iniciado para ${r.total} contato(s)!`);
@@ -2936,11 +2948,16 @@ function ModalDisparo({ isGer = true, numeros, showToast, onClose, onDone, prese
               <div className="dispm-campo">
                 <label>Quem responder, vai pra quem?</label>
                 <select className="input" value={destinoLeads} onChange={(e) => setDestinoLeads(e.target.value)}>
-                  {isGer && engAtiva && <option value="ia">🤖 A IA qualifica e passa pro vendedor (Engenharia de Vendas)</option>}
+                  {isGer && engAtiva && <option value="ia">🤖 A IA qualifica e passa pro vendedor</option>}
                   <option value="eu">Fica comigo (só eu atendo esses leads)</option>
                   {isGer && <option value="vendedor">Fica com um vendedor (escolher)</option>}
                   <option value="time">Distribuir pro time (rodízio de "Quem recebe os leads")</option>
                 </select>
+                {destinoLeads === "ia" && isGer && iasAtivas.length > 1 && (
+                  <select className="input" style={{ marginTop: 8 }} value={agenteDisparo} onChange={(e) => setAgenteDisparo(e.target.value)} title="Qual IA conversa com quem responder">
+                    {iasAtivas.map((a) => <option key={a.id} value={a.id}>🤖 {a.nome}{a.padrao ? " (principal)" : ""}</option>)}
+                  </select>
+                )}
                 {destinoLeads === "vendedor" && isGer && (
                   <select className="input" style={{ marginTop: 8 }} value={vendedorDestino} onChange={(e) => setVendedorDestino(e.target.value)}>
                     <option value="">Escolha o vendedor…</option>
@@ -2949,7 +2966,7 @@ function ModalDisparo({ isGer = true, numeros, showToast, onClose, onDone, prese
                 )}
                 <span style={{ fontSize: 12, color: "var(--muted)", marginTop: 5, display: "block" }}>
                   {destinoLeads === "ia"
-                    ? "A IA conversa com quem responder, qualifica e, no primeiro sinal de interesse, passa pro vendedor da vez com uma nota. Quem pediu pra sair, quem já é cliente e quem já está em atendimento são pulados."
+                    ? "A IA conversa com quem responder, faz as perguntas de qualificação e passa pro vendedor da vez, com uma nota, pelo mesmo número. Quem pediu pra sair, quem já é cliente e quem já está em atendimento são pulados."
                     : destinoLeads === "eu"
                     ? "Todo mundo que responder esse disparo cai na SUA caixa de entrada e fica no seu nome."
                     : destinoLeads === "vendedor"

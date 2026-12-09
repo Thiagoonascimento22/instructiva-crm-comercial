@@ -41,6 +41,9 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
   de qualificação uma por vez, não fala de preço e passa o lead; com "Passar sem avisar o cliente" nada é enviado
   na passagem (o vendedor continua a conversa pelo mesmo número). Os dois vêm ligados; fora do horário ou sem
   vendedor livre, ela manda só um "anotei, já continuamos" sem apresentar ninguém.
+- **Uma IA por curso** (v3.4.1): cada IA tem o próprio treinamento e materiais; no disparo "com a IA" o gerente escolhe qual
+  IA atende (só aparecem as ligadas). A unidade fica "ligada" se alguma IA estiver ativa; cada conversa segue a IA dela.
+  No modo "só qualifica", o papel de qualificação vale mais que roteiros de venda do treinamento.
 - **Cérebro da IA** (Treinar a IA › Cérebro da IA): o cérebro de cada IA (salvo com o treinamento) e o das análises.
   Chaves: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (variável ou
   colada na tela). O OpenRouter dá acesso a DeepSeek, Grok, Qwen, Mistral, Llama etc. com uma chave só.
