@@ -9,7 +9,6 @@ import { useEvento } from '../tempoReal';
 import { PAGAMENTO, lerNumero, paraTexto } from './ModalVenda';
 import { situacaoTarefa, TAREFA, rotuloTarefa, atalhosTarefa, paraInputData, idadeLead } from './funil';
 import LeituraIA from './LeituraIA';
-import FollowupLead from './FollowupLead';
 import type { Ctx } from '../App';
 
 type Props = {
@@ -156,8 +155,6 @@ export default function FichaLead({ id, ctx, etapas, equipe, produtos, fechar, a
         <Secao titulo="Leitura da IA">
           <LeituraIA conversaId={lead.id} analise={lead.analise} analisadaEm={lead.analisada_em} podeAgir={podeAgir} atualizado={() => { carregar(); aoMudar(); }} />
         </Secao>
-
-        <Secao titulo="Follow-up"><FollowupLead conversaId={lead.id} podeAgir={podeAgir} /></Secao>
 
         <Secao titulo="Tarefa"><EditorTarefa lead={lead} podeAgir={podeAgir} salvar={tarefa => patch({ tarefa })} /></Secao>
 

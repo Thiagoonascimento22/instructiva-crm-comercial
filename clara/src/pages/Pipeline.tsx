@@ -167,15 +167,14 @@ export default function Pipeline({ ctx }: { ctx: Ctx }) {
           <div className="fixed inset-0 z-30" onClick={() => setMenu(false)} />
           <div className="absolute top-full right-0 z-40 mt-1.5 w-56 overflow-hidden rounded-lg border border-linha bg-elevado p-1 shadow-flutua" role="menu">
             {[
-              { i: ListPlus, n: 'Listas de captação', a: () => setModal({ tipo: 'listas' }) },
-              ...(admin ? [{ i: Columns3, n: 'Colunas do funil', a: () => setModal({ tipo: 'colunas' }) }, { i: Upload, n: 'Importar planilha', a: () => setModal({ tipo: 'importar' }) }] : []),
+              ...(admin ? [{ i: Columns3, n: 'Colunas do funil', a: () => setModal({ tipo: 'colunas' }) }] : []),
               { i: Download, n: 'Baixar planilha', a: exportar },
               ...(podeMover ? [{ i: CheckSquare, n: selecionando ? 'Sair da seleção' : 'Selecionar vários', a: () => selecionando ? sairSelecao() : setSelecionando(true) }] : []),
             ].map(o => <button key={o.n} role="menuitem" className="flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] hover:bg-realce" onClick={() => { setMenu(false); o.a(); }}><o.i size={15} className="text-suave" />{o.n}</button>)}
           </div>
         </>}
       </div>
-      {podeMover && <button className="btn-p" onClick={() => setModal({ tipo: 'novo' })}><Plus size={15} /><span className="max-sm:hidden">Novo lead</span></button>}
+      {admin && <button className="btn-p" onClick={() => abrirNoCrm('campanhas')} title="No CRM, os leads da IA entram pelo disparo com a opção “A IA qualifica”"><Plus size={15} /><span className="max-sm:hidden">Disparar com a IA</span></button>}
     </>}
     largura="cheia">
 
@@ -222,7 +221,7 @@ export default function Pipeline({ ctx }: { ctx: Ctx }) {
               <span className="num rounded bg-realce px-1.5 text-[11px] leading-[18px] text-suave">{e.cards.length}</span>
               <span className="ml-auto flex shrink-0 items-center gap-1">
                 {e.total_valor > 0 && <span className="num text-xs font-medium text-suave" title="Soma dos valores nesta coluna">{moeda(e.total_valor)}</span>}
-                {podeMover && e.tipo === 'aberta' && <button className="btn-icone h-6 w-6 opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 max-md:opacity-100" onClick={() => setModal({ tipo: 'novo', etapaId: e.id })} aria-label={`Novo lead em ${e.nome}`}><Plus size={14} /></button>}
+
               </span>
             </header>
 
