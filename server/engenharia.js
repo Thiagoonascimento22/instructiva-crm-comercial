@@ -417,6 +417,9 @@ export function instalarEngenharia(ctx) {
     for (let i = ms.length - 1; i >= 0; i--) if (ms[i].role === "them") return { i, m: ms[i] };
     return null;
   }
+  // v3.5.10: reação (👍🙏) não pede resposta; e a "marca" de cada mensagem do lead (pra não insistir na mesma)
+  const ehReacao = (m) => !!m && (m.tipo === "reaction" || /^(reagiu com .+|removeu a reação)$/.test(String(m.content || "").trim()));
+  const marcaDe = (m) => String((m && m.ts) || "") + "|" + String((m && m.content) || "").slice(0, 40);
   /* ---------------- IAs, funil, atividades (modelo da Clara) ---------------- */
   const agoraIso = () => new Date().toISOString();
   const iso = (t) => (t ? new Date(t).toISOString() : null);
@@ -650,6 +653,7 @@ export function instalarEngenharia(ctx) {
     const ult = ultimaDoLead(chat);
     if (!ult) return;
     if ((chat.mensagens || []).slice(ult.i + 1).some((m) => m.role === "me")) return; // já respondida
+    if (ehReacao(ult.m)) return; // só reagiu (👍): não chama a IA
     processando.add(chatId);
     const e = chat.eng;
     try {
@@ -676,7 +680,7 @@ export function instalarEngenharia(ctx) {
       if (r.recusa || !texto) {
         if (!estado.passou) {
           // v3.5.9: terminou sem texto → tenta mais uma vez antes de avisar (antes o alerta chegava e ela respondia logo depois)
-          const marca = String(ult.m.ts || "") + "|" + String(ult.m.content || "").slice(0, 40);
+          const marca = marcaDe(ult.m);
           const fechamento = /^(ok+|okay|blz|beleza|obrigad[oa]s?|brigad[oa]|valeu|vlw|show|top|certo|entendi|t[aá] bom|t[aá] certo|de nada|tchau|at[eé] mais|👍+|🙏+|😊+|👏+)[\s!.,]*$/i.test(String(ult.m.transcricao || ult.m.content || "").trim());
           if (e.vazioDe !== marca) { e.vazioDe = marca; if (!fechamento) agendarResposta(chat, 20000); }
           else if (!fechamento) { e.erro = { msg: "a IA não quis responder essa mensagem", em: Date.now() }; avisarGerentes(chat, "A IA não respondeu uma mensagem — veja a conversa"); }
@@ -951,7 +955,7 @@ export function instalarEngenharia(ctx) {
       else if (e.estado === "qualificando" && iaDoChat(chat) && !processando.has(chat.id) && !agendadas.has(chat.id)) {
         // conversa parada: o lead falou e ninguém respondeu (ex.: o servidor reiniciou no meio)
         const ult = ultimaDoLead(chat);
-        if (ult && agora - (ult.m.ts || 0) > 90000 && agora - (ult.m.ts || 0) < 20 * 3600000 && !(chat.mensagens || []).slice(ult.i + 1).some((m) => m.role === "me") && (!e.erro || agora - e.erro.em > 60000)) agendarResposta(chat, 0);
+        if (ult && !ehReacao(ult.m) && e.vazioDe !== marcaDe(ult.m) && agora - (ult.m.ts || 0) > 90000 && agora - (ult.m.ts || 0) < 20 * 3600000 && !(chat.mensagens || []).slice(ult.i + 1).some((m) => m.role === "me") && (!e.erro || agora - e.erro.em > 60000)) agendarResposta(chat, 0);
       }
     }
     if (fila.length) {
