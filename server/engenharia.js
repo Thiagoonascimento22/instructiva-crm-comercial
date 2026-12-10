@@ -674,8 +674,15 @@ export function instalarEngenharia(ctx) {
       const pn = primeiroNome((e.contato && e.contato.nome) || (chat.nome !== chat.numero ? chat.nome : ""));
       const texto = r.texto && !estado.calar ? limparResposta(r.texto, { primeiroNome: pn, contato: contatoDe(chat) }) : "";
       if (r.recusa || !texto) {
-        if (!estado.passou) { e.erro = { msg: "a IA não quis responder essa mensagem", em: Date.now() }; avisarGerentes(chat, "A IA não respondeu uma mensagem — veja a conversa"); }
+        if (!estado.passou) {
+          // v3.5.9: terminou sem texto → tenta mais uma vez antes de avisar (antes o alerta chegava e ela respondia logo depois)
+          const marca = String(ult.m.ts || "") + "|" + String(ult.m.content || "").slice(0, 40);
+          const fechamento = /^(ok+|okay|blz|beleza|obrigad[oa]s?|brigad[oa]|valeu|vlw|show|top|certo|entendi|t[aá] bom|t[aá] certo|de nada|tchau|at[eé] mais|👍+|🙏+|😊+|👏+)[\s!.,]*$/i.test(String(ult.m.transcricao || ult.m.content || "").trim());
+          if (e.vazioDe !== marca) { e.vazioDe = marca; if (!fechamento) agendarResposta(chat, 20000); }
+          else if (!fechamento) { e.erro = { msg: "a IA não quis responder essa mensagem", em: Date.now() }; avisarGerentes(chat, "A IA não respondeu uma mensagem — veja a conversa"); }
+        }
       } else {
+        e.vazioDe = null;
         const partes = dividirResposta(texto, { quebrar: !(ag.config && ag.config.quebrar_mensagens === false) });
         for (let k = 0; k < partes.length; k++) {
           await sleep(atrasoDigitacao(partes[k], k));

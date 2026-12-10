@@ -204,3 +204,14 @@
 [data-theme="dark"] .of-aguardando { background: #431407; border-color: #9a3412; color: #fdba74; }
 [data-theme="dark"] .of-aguardando.urg { background: #450a0a; border-color: #991b1b; color: #fca5a5; }
 [data-theme="dark"] .sino-txt em { color: #fdba74; }
+/* v3.5.9: faixa no topo enquanto tiver lead esperando a resposta da pessoa */
+.faixa-lead { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 9996; display: flex; align-items: center; gap: 10px; max-width: min(720px, calc(100vw - 120px)); padding: 8px 8px 8px 14px; border-radius: 999px; border: 0; background: linear-gradient(90deg, #ea580c, #f97316); color: #fff; font: inherit; font-size: 13.5px; cursor: pointer; box-shadow: 0 10px 30px rgba(234, 88, 12, .35); animation: faixaPulsa 2s ease-in-out infinite; }
+.faixa-lead.urg { background: linear-gradient(90deg, #b91c1c, #dc2626); box-shadow: 0 10px 30px rgba(220, 38, 38, .4); }
+.faixa-lead-fogo { font-size: 16px; }
+.faixa-lead-txt { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.faixa-lead-btn { flex: none; background: #fff; color: #c2410c; font-weight: 750; font-size: 12.5px; padding: 6px 12px; border-radius: 999px; }
+.faixa-lead.urg .faixa-lead-btn { color: #b91c1c; }
+@keyframes faixaPulsa { 0%, 100% { box-shadow: 0 10px 30px rgba(234, 88, 12, .35); } 50% { box-shadow: 0 10px 38px rgba(234, 88, 12, .65); } }
+@media (prefers-reduced-motion: reduce) { .faixa-lead { animation: none; } }
+@media (max-width: 640px) { .faixa-lead { max-width: calc(100vw - 80px); left: 12px; transform: none; } .faixa-lead-btn { display: none; } }
+.of-chat-aguarda { margin-top: 3px; }

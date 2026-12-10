@@ -11612,13 +11612,14 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
           {c.canal === "instagram" && <span className="of-pill ig">Instagram</span>}
           {c.comIA && <span className="of-pill ia">🤖 IA atendendo</span>}
           {c.iaPassou && !(c.eng && c.eng.estado === "com_vendedor" && !c.eng.atendido) && <span className="of-pill ok">✓ IA passou</span>}
-          {c.eng && c.eng.estado === "com_vendedor" && !c.eng.atendido && c.vendedorId && (() => {
-            const rest = c.eng.prazoEm ? engMinRestantes(c.eng.prazoEm) : null;
-            return <span className={"of-aguardando" + (rest != null && rest <= 2 ? " urg" : "")} title="A IA passou esse lead e ele está esperando a primeira resposta"><i />{rest == null ? "aguardando resposta" : rest > 0 ? "responda em " + rest + " min" : "prazo acabou"}</span>;
-          })()}
+
           {c.origemDisparo && <span className="of-pill">{c.campanha || "Disparo"}</span>}
         </div>
         <div className="of-chat-last">{c.ultima && c.ultima.role === "me" ? <span className="eu">Você: </span> : null}{previaUltima(c.ultima)}</div>
+        {c.eng && c.eng.estado === "com_vendedor" && !c.eng.atendido && c.vendedorId && (() => {
+          const rest = c.eng.prazoEm ? engMinRestantes(c.eng.prazoEm) : null;
+          return <div className="of-chat-aguarda"><span className={"of-aguardando" + (rest != null && rest <= 2 ? " urg" : "")} title="A IA passou esse lead e ele está esperando a primeira resposta"><i />{rest == null ? "aguardando sua resposta" : rest > 0 ? "aguardando · responda em " + rest + " min" : "aguardando · prazo acabou"}</span></div>;
+        })()}
         {isGer && c.vendedorNome && <div className="of-chat-vend">→ {c.vendedorNome}</div>}
         {isGer && !c.vendedorId && (c.eng && ENG_ESTADO_LB[c.eng.estado]
           ? <div className="of-chat-vend ia">🤖 {ENG_ESTADO_LB[c.eng.estado]}{c.eng.erro ? " · com erro" : ""}</div>
@@ -13767,8 +13768,17 @@ function AvisosIA({ onAbrir }) {
     try { if (typeof Notification === "undefined") return; const r = await Notification.requestPermission(); setPerm(r); if (r === "granted") new Notification("Pronto! 🔔", { body: "Quando a IA passar um lead pra você, aparece aqui, mesmo com o CRM minimizado." }); } catch (_) {}
   }
   const outros = avisos.filter((a) => a.tipo !== "lead");
+  const urgente = fila[0];
+  const restUrg = urgente && urgente.prazoEm ? engMinRestantes(urgente.prazoEm) : null;
   return (
     <Portal>
+      {urgente && (
+        <button type="button" className={"faixa-lead" + (restUrg != null && restUrg <= 2 ? " urg" : "")} onClick={() => onAbrir(urgente.chatId)}>
+          <span className="faixa-lead-fogo">🔥</span>
+          <span className="faixa-lead-txt"><b>{fila.length === 1 ? "1 lead esperando sua resposta" : fila.length + " leads esperando sua resposta"}</b> · {urgente.nome}{restUrg == null ? "" : restUrg > 0 ? " · responda em " + restUrg + " min" : " · o prazo acabou"}</span>
+          <span className="faixa-lead-btn">Responder agora</span>
+        </button>
+      )}
       <div className={"sino" + (fila.length ? " tem" : "")}>
         <button type="button" className="sino-btn" onClick={() => { setAberto(!aberto); if (perm === "default") pedirPermissao(); }} aria-label={fila.length ? fila.length + " lead(s) esperando sua resposta" : "Avisos"} title={fila.length ? fila.length + " lead(s) esperando sua resposta" : "Avisos dos leads da IA"}>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
