@@ -198,6 +198,19 @@ export function instalarEngenharia(ctx) {
     const expira = ts + Math.max(1, Number(cfg().prazoMin) || 10) * 60000;
     return expira <= fimFaixa ? expira : null;
   }
+  // quando o time volta: "hoje às 13:30", "amanhã às 08:00", "na segunda às 08:00"
+  function proximaAbertura(ts = Date.now()) {
+    const nomes = ["no domingo", "na segunda", "na terça", "na quarta", "na quinta", "na sexta", "no sábado"];
+    const base = new Date(ts);
+    for (let d = 0; d < 8; d++) {
+      const dia = new Date(base.getFullYear(), base.getMonth(), base.getDate() + d);
+      for (const [a] of faixasDo(cfg().horario[String(dia.getDay())])) {
+        const ini = new Date(dia.getFullYear(), dia.getMonth(), dia.getDate(), 0, a);
+        if (ini.getTime() > ts) return (d === 0 ? "hoje" : d === 1 ? "amanhã" : nomes[dia.getDay()]) + " a partir das " + hhmm(a).replace(/:00$/, "h").replace(":", "h");
+      }
+    }
+    return "no próximo horário de atendimento";
+  }
   function textoHorario() {
     const h = cfg().horario, nomes = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
     // junta os dias seguidos com o mesmo horário: "segunda a sexta 08:00–12:00 e 13:30–18:00"
@@ -464,7 +477,10 @@ export function instalarEngenharia(ctx) {
     const camp = chat.eng && chat.eng.campanhaId ? (db.oficial.campanhas || []).find((x) => x.id === chat.eng.campanhaId) : null;
     const ag = agenteDe(chat);
     // a mensagem do disparo aparece pra IA com o texto de verdade (o CRM guarda só o nome do modelo)
-    return montarHistorico(chat.mensagens || [], { maxHistorico: (ag && ag.max_historico) || 30, textoTemplate: () => (camp && camp.textoDisparo) || null });
+    // v3.5.3: cada disparo é uma conversa nova também pra IA: ela só lê o que veio depois desse disparo
+    const desde = chat.eng && chat.eng.disparadoEm ? chat.eng.disparadoEm - 2000 : 0;
+    const msgs = desde ? (chat.mensagens || []).filter((m) => (m.ts || 0) >= desde) : chat.mensagens || [];
+    return montarHistorico(msgs, { maxHistorico: (ag && ag.max_historico) || 30, textoTemplate: () => (camp && camp.textoDisparo) || null });
   }
   function emSilencio(ag, ts = Date.now()) {
     const i = ag && ag.silencio_inicio, f = ag && ag.silencio_fim;
@@ -557,8 +573,8 @@ export function instalarEngenharia(ctx) {
         atribuir(chat, v, "ia");
         const pn = primeiroNome(v.nome);
         // fora do horário o lead já fica com o vendedor; a IA só avisa que continuam no próximo horário
-        if (fora && calado) return `Feito. O time está fora do horário agora (${textoHorario()}). ESCREVA AGORA, sem citar nomes: ${avisoCurto}no próximo horário de atendimento.`;
-        if (fora) return `Lead passado para ${pn}, mas o time está fora do horário (${textoHorario()}). Escreva uma mensagem curta apresentando ${pn} como consultor(a) que vai falar com ele aqui mesmo assim que o atendimento abrir.`;
+        if (fora && calado) return `Feito. O time está fora do horário agora (${textoHorario()}). ESCREVA AGORA, sem citar nomes: ${avisoCurto}${proximaAbertura()} (diga exatamente isso: "${proximaAbertura()}").`;
+        if (fora) return `Lead passado para ${pn}, mas o time está fora do horário (${textoHorario()}). Escreva uma mensagem curta apresentando ${pn} como consultor(a) que vai falar com ele aqui mesmo ${proximaAbertura()}.`;
         if (calado) return semAviso(pn);
         return `Lead passado para ${pn}. Escreva agora uma mensagem curta apresentando ${pn} como consultor(a) que vai continuar o atendimento.`;
       }
@@ -1326,6 +1342,6 @@ Regras:
     // v3.2: usado pelas telas da Clara (server/clara/rotas.js)
     agentes, agentePorId, agentePadrao, novoAgente, normalizarConfig, agenteDe, etapasIA, etapaPorId, etapaDe, etapaEntradaIA,
     moverEtapa, registrarAtividade, contatoDe, simular, promptCompleto, analisar, atribuir, avisarVendedor, escolherVendedor, leadNoPipeline, novoAviso, elegiveis, abertosDe,
-    marcarSaiu, chaveFone, vendasPorFone, vendaDoChat, dentroHorario, prazoDoVendedor, textoHorario, unidadeNome, chaves, kb, agendarResposta, iaDoChat,
+    marcarSaiu, chaveFone, vendasPorFone, vendaDoChat, dentroHorario, prazoDoVendedor, textoHorario, proximaAbertura, unidadeNome, chaves, kb, agendarResposta, iaDoChat,
   };
 }
