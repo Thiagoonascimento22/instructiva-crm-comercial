@@ -639,10 +639,29 @@ export function instalarEngenharia(ctx) {
       e.erro = { msg, em: Date.now() };
       e.errosSeguidos = (e.errosSeguidos || 0) + 1;
       console.error("[eng] IA não respondeu", chat.numero, msg);
-      if (err && err.repetir !== false && e.errosSeguidos < 4) agendarResposta(chat, 20000 * e.errosSeguidos);
-      else avisarGerentes(chat, "A IA não conseguiu responder: " + msg.slice(0, 120));
+      // v3.5.2: acabou o saldo da conta de IA → não adianta insistir
+      const semSaldo = SEM_SALDO.test(msg);
+      if (!semSaldo && err && err.repetir !== false && e.errosSeguidos < 4) agendarResposta(chat, 20000 * e.errosSeguidos);
+      else {
+        avisarGerentes(chat, semSaldo ? "A IA está SEM SALDO na conta de IA: os leads estão indo direto pro vendedor da vez. Coloque crédito pra ela voltar." : "A IA não conseguiu responder: " + msg.slice(0, 120));
+        // rede de segurança: o lead NUNCA fica parado sem ninguém → vai direto pro vendedor da vez
+        passarSemIA(chat, semSaldo ? "a conta de IA ficou sem saldo" : "deu erro na IA (" + msg.slice(0, 80) + ")");
+      }
       salvar();
     } finally { processando.delete(chatId); }
+  }
+  const SEM_SALDO = /insufficient_quota|exceeded your current quota|credit balance|billing|payment required|sem saldo|sem crédito/i;
+  // a IA não conseguiu responder: passa o lead pra uma pessoa (mesmo rodízio, mesmas regras de prazo e horário)
+  function passarSemIA(chat, motivo) {
+    const e = chat.eng;
+    if (!e || e.estado !== "qualificando") return;
+    if (!e.nota) e.nota = { resumo: "A IA não conseguiu responder porque " + motivo + ". O lead respondeu o disparo e está esperando: continue a conversa.", interesse: "medio", respostas: { ...(e.campos || {}), ...(e.qualificacao || {}) }, em: Date.now(), modelo: "" };
+    e.interessadoEm = e.interessadoEm || Date.now();
+    registrarAtividade(chat, { tipo: "transferido", autor: "sistema", descricao: "A IA não conseguiu responder (" + motivo + "): o lead foi direto pra uma pessoa" });
+    const v = vendedorParaPassar(chat, []);
+    if (!v) { e.estado = "fila"; e.filaMotivo = "a IA parou e ninguém está livre"; e.filaEm = Date.now(); return; }
+    atribuir(chat, v, "ia_falhou");
+    avisarVendedor(chat);
   }
 
   // simulador da tela "Treinar a IA" (vale até o que ainda não foi salvo)
