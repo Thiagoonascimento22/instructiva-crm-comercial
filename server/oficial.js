@@ -5289,14 +5289,19 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
           const corpo = JSON.stringify(body);
           for (const base of destinos) {
             const alvo = base.replace(/\/+$/, "") + "/api/oficial/webhook?fwd=1";
-            (async () => {
+            // v3.5.4: se o outro sistema estiver reiniciando (publicação), tenta de novo por até ~4 min (antes a mensagem se perdia)
+            const ESPERAS = [3000, 8000, 15000, 30000, 60000, 120000];
+            const tentar = async (n) => {
               try {
-                const ctrl = new AbortController();
-                const t = setTimeout(() => ctrl.abort(), 6000);
-                await fetch(alvo, { method: "POST", headers: { "Content-Type": "application/json" }, body: corpo, signal: ctrl.signal });
-                clearTimeout(t);
-              } catch (_) {}
-            })();
+                const r = await fetch(alvo, { method: "POST", headers: { "Content-Type": "application/json" }, body: corpo, signal: AbortSignal.timeout(6000) });
+                if (r.ok || (r.status >= 400 && r.status < 500)) return; // entregue (ou recusado de vez)
+                throw new Error("HTTP " + r.status);
+              } catch (e) {
+                if (n < ESPERAS.length) setTimeout(() => tentar(n + 1), ESPERAS[n]).unref?.();
+                else console.error("[reenvio] desisti de repassar pra", base, "—", e.message);
+              }
+            };
+            tentar(0);
           }
         }
       }

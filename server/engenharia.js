@@ -84,7 +84,14 @@ export function instalarEngenharia(ctx) {
   const kb = () => (ctx.kb && ctx.kb()) || { buscar: async () => [], registrarLacuna: () => {}, produtos: () => [] };
   // v3.5: ponte com a outra unidade (vendedores de lá entram no rodízio da IA)
   const ponte = () => (ctx.ponte && ctx.ponte()) || null;
-  const elegiveis = () => { const p = ponte(); return [...vendedoresElegiveis(), ...(p ? p.remotosElegiveis() : [])]; };
+  // v3.5.4: as duas cidades INTERCALADAS (Toledo, Jesuítas, Toledo, Jesuítas…): no empate do rodízio, a vez alterna entre as cidades
+  const elegiveis = () => {
+    const p = ponte(), a = vendedoresElegiveis(), b = p ? p.remotosElegiveis() : [];
+    if (!b.length) return a;
+    const out = [];
+    for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i]) out.push(a[i]); if (b[i]) out.push(b[i]); }
+    return out;
+  };
 
   /* ---------------- configuração ---------------- */
   function cfg() {
