@@ -54,7 +54,7 @@ app.use((req, res, next) => {
 // Versão do sistema — pra CONFIRMAR qual código está no ar (abra /api/versao no navegador).
 // Se aqui aparecer a versão nova mas o bug continuar, o problema é outro; se aparecer
 // uma versão antiga (ou 404), o deploy não subiu de verdade.
-const VERSAO_SISTEMA = "v3.5.11-alertas-so-do-gerente-certo";
+const VERSAO_SISTEMA = "v3.6-followup-e-sugestao";
 
 // v3.0: armazém em Postgres (liga por unidade com ARMAZENAMENTO=postgres + DATABASE_URL).
 // Sem a variável, tudo continua nos arquivos, exatamente como antes.

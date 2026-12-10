@@ -243,3 +243,6 @@
   .dist-v-num { grid-column: 2 / -1; align-items: flex-start; flex-direction: row; flex-wrap: wrap; gap: 6px; }
   .dist-peso { grid-column: 2 / -1; justify-self: start; }
 }
+.dist-fu { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; background: var(--raised, var(--card)); }
+.dist-fu-linha { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); padding-left: 24px; }
+.dist-fu-linha .input { width: 70px; }

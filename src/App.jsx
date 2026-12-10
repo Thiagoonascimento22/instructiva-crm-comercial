@@ -11206,6 +11206,7 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
   const fimRef = useRef(null);
   const msgsBoxRef = useRef(null);   // container rolável das mensagens
   const taOfRef = useRef(null);      // campo de digitação (textarea multi-linha)
+  const [sugestaoFechada, setSugestaoFechada] = useState(null); // v3.6: sugestão de 1ª mensagem que o vendedor fechou
   const rapidasOf = useRespostasRapidas({ texto, setTexto, contatoNome: conversa && conversa.nome, meuNome, taRef: taOfRef, isGer, showToast });
   useEffect(() => { const el = taOfRef.current; if (el && !texto) el.style.height = "auto"; }, [texto]);
   const [tique30, forcarTick] = useState(0); // faz a contagem de 24h atualizar sozinha
@@ -12104,6 +12105,21 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
                 );
               }
               return (
+              <>
+              {conversa.eng && conversa.eng.sugestao && conversa.eng.estado === "com_vendedor" && !conversa.eng.atendido && !texto && sugestaoFechada !== conversa.id && (() => {
+                const meu = String(meuNome || "").trim().split(/\s+/)[0] || "";
+                const sug = conversa.eng.sugestao.replace(/\{vendedor\}/g, meu || "a equipe");
+                return (
+                  <div className="of-sugestao">
+                    <span className="of-sugestao-ic">💡</span>
+                    <div className="of-sugestao-txt"><b>Sugestão pra começar</b><span>{sug}</span></div>
+                    <div className="of-sugestao-acoes">
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => { setTexto(sug); setTimeout(() => { if (taOfRef.current) { taOfRef.current.focus(); taOfRef.current.style.height = "auto"; taOfRef.current.style.height = Math.min(taOfRef.current.scrollHeight, 160) + "px"; } }, 0); }}>Usar</button>
+                      <button type="button" className="of-sugestao-x" onClick={() => setSugestaoFechada(conversa.id)} title="Fechar">✕</button>
+                    </div>
+                  </div>
+                );
+              })()}
               <div className="of-conv-input" style={{ position: "relative" }}>
                 {showEmojiOf && (
                   <div className="wa-emoji-pop" style={{ bottom: "100%", marginBottom: 8 }}>
@@ -12147,6 +12163,7 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
                   </button>
                 )}
               </div>
+              </>
               );
             })()}
           </>

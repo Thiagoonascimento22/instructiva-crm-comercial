@@ -4404,7 +4404,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
       iaPausada: !!chat.iaPausada,
       iaUltimoErro: chat.iaUltimoErro || null,
       // v3.1: nota da IA (fica fixada no topo da conversa pro vendedor)
-      eng: chat.eng ? { estado: chat.eng.estado, nota: chat.eng.nota || null, qualificacao: chat.eng.qualificacao || {}, prazoEm: chat.eng.prazoEm || null, passadoEm: chat.eng.passadoEm || null, atendido: !!chat.eng.primeiraRespostaVendedorEm, filaMotivo: chat.eng.filaMotivo || "", motivoPerda: chat.eng.motivoPerda || "", erro: chat.eng.erro || null, custoUSD: chat.eng.custoUSD || 0 } : null,
+      eng: chat.eng ? { estado: chat.eng.estado, nota: chat.eng.nota || null, qualificacao: chat.eng.qualificacao || {}, prazoEm: chat.eng.prazoEm || null, passadoEm: chat.eng.passadoEm || null, atendido: !!chat.eng.primeiraRespostaVendedorEm, filaMotivo: chat.eng.filaMotivo || "", motivoPerda: chat.eng.motivoPerda || "", erro: chat.eng.erro || null, custoUSD: chat.eng.custoUSD || 0, sugestao: chat.eng.sugestao || "", followups: (chat.eng.followups || []).filter((x) => !x.pulou && !x.erro).length } : null,
       mensagens: chat.mensagens || [],
       notas: chat.notas || [], // notas internas (transferências etc) — lead não vê
       ...(() => {

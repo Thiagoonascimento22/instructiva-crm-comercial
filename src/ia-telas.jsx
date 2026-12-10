@@ -475,6 +475,7 @@ export function PainelDistribuicao({ showToast, abrirConversa, semRegras = false
     ["Atendidos hoje", r.atendidos, r.mediaRespMin != null ? "1ª resposta em " + r.mediaRespMin + " min, na média" : "ainda ninguém"],
     ["Foram pro próximo", r.redistribuidos, "o prazo estourou", r.redistribuidos ? "atencao" : ""],
     ["Na fila", r.fila, "sem ninguém livre", r.fila ? "alerta" : ""],
+    ["Follow-ups hoje", r.followups || 0, r.followupLigado ? "a IA retomou quem sumiu" : "follow-up desligado (Regras)"],
   ];
   return (
     <section className="dist">
@@ -582,21 +583,22 @@ export function RegrasPassagem({ showToast }) {
   const [r, setR] = useState(null);
   const [h, setH] = useState(null);
   const [estado, setEstado] = useState("");
+  const [fu, setFu] = useState(null);
   const pend = React.useRef(null), primeira = React.useRef(true);
-  useEffect(() => { api.engConfig().then((c) => { setR({ prazoMin: c.prazoMin, tentativas: c.tentativas, limiteAbertos: c.limiteAbertos, ritmoPorMin: c.ritmoPorMin, pularClientes: !!c.pularClientes }); setH(JSON.parse(JSON.stringify(c.horario))); }).catch(() => {}); }, []);
+  useEffect(() => { api.engConfig().then((c) => { setR({ prazoMin: c.prazoMin, tentativas: c.tentativas, limiteAbertos: c.limiteAbertos, ritmoPorMin: c.ritmoPorMin, pularClientes: !!c.pularClientes, sugestaoVendedor: c.sugestaoVendedor !== false }); setH(JSON.parse(JSON.stringify(c.horario))); setFu({ ativo: false, horas: 3, segunda: true, ...(c.followup || {}) }); }).catch(() => {}); }, []);
   useEffect(() => {
-    if (!r || !h) return;
+    if (!r || !h || !fu) return;
     if (primeira.current) { primeira.current = false; return; }
-    const dados = { ...Object.fromEntries(Object.entries(r).filter(([, v]) => v !== "" && v != null)), horario: h };
+    const dados = { ...Object.fromEntries(Object.entries(r).filter(([, v]) => v !== "" && v != null)), horario: h, followup: { ativo: fu.ativo, segunda: fu.segunda, ...(fu.horas === "" ? {} : { horas: fu.horas }) } };
     pend.current = dados; setEstado("salvando");
     const t = setTimeout(async () => {
       try { await api.engSalvarConfig(dados); if (pend.current === dados) pend.current = null; setEstado("salvo"); }
       catch (e) { setEstado("erro"); showToast && showToast(e.message); }
     }, 900);
     return () => clearTimeout(t);
-  }, [r, h]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [r, h, fu]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (pend.current) api.engSalvarConfig(pend.current).catch(() => {}); }, []);
-  if (!r || !h) return null;
+  if (!r || !h || !fu) return null;
   const DIAS_LB = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
   const num = (k, v) => setR({ ...r, [k]: v === "" ? "" : Number(v) });
   const dia = (d, k, v) => setH({ ...h, [d]: { ...h[d], [k]: v } });
@@ -604,7 +606,7 @@ export function RegrasPassagem({ showToast }) {
     <div className="dist-regras">
       <button type="button" className="dist-regras-topo" onClick={() => setAberto(!aberto)} aria-expanded={aberto}>
         <b>Regras da passagem</b>
-        <span>{r.prazoMin} min pra responder · {r.tentativas} tentativa(s) · até {r.limiteAbertos} em aberto por pessoa · disparo com IA a {r.ritmoPorMin}/min</span>
+        <span>{r.prazoMin} min pra responder · {r.tentativas} tentativa(s) · até {r.limiteAbertos} em aberto por pessoa · disparo com IA a {r.ritmoPorMin}/min · follow-up {fu.ativo ? "ligado" : "desligado"}</span>
         <em>{estado === "salvando" ? "salvando…" : estado === "salvo" ? "✓ salvo, já vale" : estado === "erro" ? "não salvou" : aberto ? "fechar" : "mudar"}</em>
       </button>
       {aberto && (
@@ -616,6 +618,17 @@ export function RegrasPassagem({ showToast }) {
             <div className="eng-campo"><label>Ritmo do disparo com IA (mensagens/min)</label><input className="input" type="number" min={5} max={600} value={r.ritmoPorMin} onChange={(e) => num("ritmoPorMin", e.target.value)} /></div>
           </div>
           <label className="eng-check"><input type="checkbox" checked={r.pularClientes} onChange={(e) => setR({ ...r, pularClientes: e.target.checked })} /> Não disparar com a IA pra quem já é aluno</label>
+          <div className="dist-fu">
+            <label className="eng-check"><input type="checkbox" checked={fu.ativo} onChange={(e) => setFu({ ...fu, ativo: e.target.checked })} /> <b>Follow-up automático</b>: a IA retoma com quem parou de responder no meio da conversa</label>
+            <div className="dist-fu-linha">
+              <span>1ª tentativa depois de</span>
+              <input className="input" type="number" min={1} max={12} value={fu.horas} disabled={!fu.ativo} onChange={(e) => setFu({ ...fu, horas: e.target.value === "" ? "" : Number(e.target.value) })} />
+              <span>hora(s) sem resposta</span>
+            </div>
+            <label className="eng-check"><input type="checkbox" checked={fu.segunda} disabled={!fu.ativo} onChange={(e) => setFu({ ...fu, segunda: e.target.checked })} /> 2ª tentativa perto de fechar as 24h (a última que dá pra mandar sem modelo aprovado)</label>
+            <p className="eng-dica">Só no horário do time. Se a conversa já tinha terminado (recusou, se despediu, não tem interesse), a IA não manda nada.</p>
+          </div>
+          <label className="eng-check"><input type="checkbox" checked={r.sugestaoVendedor} onChange={(e) => setR({ ...r, sugestaoVendedor: e.target.checked })} /> Sugerir a 1ª mensagem pro vendedor quando a IA passar o lead</label>
           <div className="eng-campo">
             <label>Horário do time</label>
             <p className="eng-dica">O prazo só conta dentro do horário. Lead que chega fora do horário, ou prazo que bate no almoço ou no fim do dia, fica com quem recebeu.</p>

@@ -69,6 +69,10 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
 - **Transferir entre cidades** (v3.5.1): no botão Transferir da conversa, o gerente vê os vendedores de Toledo e de
   Jesuítas. Pra alguém da outra cidade, a conversa vai pro CRM de lá (pela ponte) e a pessoa responde pelo MESMO número;
   dá pra devolver depois. Funciona nos dois sentidos (número de Toledo ou de Jesuítas).
+- **Follow-up automático** (v3.6, Métricas da IA › Regras da passagem, vem DESLIGADO): quem parou de responder no meio
+  da conversa com a IA ganha uma retomada depois de X horas (padrão 3) e uma última perto de fechar as 24h; só no horário
+  do time; se a conversa já tinha terminado a IA não manda nada. **Sugestão da 1ª mensagem**: quando a IA passa o lead, o
+  vendedor vê uma mensagem pronta (com o nome dele) em cima da caixa de escrever e só clica em Usar.
 - **Cérebro da IA** (Treinar a IA › Cérebro da IA): o cérebro de cada IA (salvo com o treinamento) e o das análises.
   Chaves: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (variável ou
   colada na tela). O OpenRouter dá acesso a DeepSeek, Grok, Qwen, Mistral, Llama etc. com uma chave só.

@@ -58,6 +58,9 @@ const CFG_PADRAO = () => ({
   ritmoPorMin: 40,
   pularClientes: false,
   pularEmAtendimentoDias: 30,
+  // v3.6: follow-up automático (a IA retoma com quem parou de responder) e sugestão de 1ª mensagem pro vendedor
+  followup: { ativo: false, horas: 3, segunda: true },
+  sugestaoVendedor: true,
 });
 
 // colunas do funil da IA (as mesmas da Clara, sem a lista de reserva)
@@ -105,6 +108,7 @@ export function instalarEngenharia(ctx) {
     if (!c.horario) c.horario = p.horario;
     if (!c.chaves) c.chaves = p.chaves;
     if (!c.aviso) c.aviso = p.aviso;
+    if (!c.followup || typeof c.followup !== "object") c.followup = p.followup;
     if (!c.optout || typeof c.optout !== "object") c.optout = {};
     if (!Array.isArray(c.avisos)) c.avisos = [];
     if (!c.rodada) c.rodada = null;
@@ -802,10 +806,11 @@ export function instalarEngenharia(ctx) {
     const p = ponte();
     if (p && anterior && p.ehRemoto(anterior) && anterior !== v.id) p.retirar(chat, anterior, nomeV);
     if (v.remoto && p) {
-      p.enviarLead(chat, v, origem).catch((err) => ponteFalhou(chat, v, err));
+      gerarSugestao(chat).catch(() => {}).then(() => p.enviarLead(chat, v, origem)).catch((err) => ponteFalhou(chat, v, err));
       return;
     }
     leadNoPipeline(chat, v, anterior);
+    gerarSugestao(chat).catch((err) => console.error("[eng] sugestão:", err && err.message));
   }
   // não deu pra entregar na outra unidade: passa pra alguém daqui (nunca deixa o lead parado)
   function ponteFalhou(chat, v, err) {
@@ -922,6 +927,100 @@ export function instalarEngenharia(ctx) {
     for (const a of cfg().avisos) if (a.chatId === chat.id && a.tipo === "lead" && !a.lido) a.lido = true;
   }
 
+  /* ---------------- v3.6: follow-up automático ---------------- */
+  // quem parou de responder no meio da conversa com a IA: 1ª tentativa depois de X horas, 2ª perto de fechar as 24h
+  const followupAndando = new Set();
+  function precisaFollowup(chat, agora) {
+    const f = cfg().followup || {};
+    const e = chat.eng;
+    if (!e || e.ponte || e.estado !== "qualificando" || chat.encerrado || !iaDoChat(chat)) return 0;
+    const ms = chat.mensagens || [];
+    const ult = ms[ms.length - 1];
+    if (!ult || ult.role !== "me" || ult.template) return 0; // a última é nossa: o lead sumiu
+    const lead = ultimaDoLead(chat);
+    if (!lead || (e.disparadoEm && lead.m.ts < e.disparadoEm)) return 0; // nunca respondeu esse disparo: é caso de re-disparo
+    const desdeLead = agora - (lead.m.ts || 0);
+    if (desdeLead > 23 * 3600000 + 45 * 60000) return 0; // fora das 24h: só modelo aprovado
+    const feitos = (e.followups || []).filter((x) => x.em > lead.m.ts).length;
+    const teste = Number(process.env.FOLLOWUP_TESTE_MIN) || 0; // só no CRM de teste: os tempos viram minutos
+    if (feitos === 0 && agora - (ult.ts || 0) >= (teste ? teste * 60000 : Math.max(1, Number(f.horas) || 3) * 3600000)) return 1;
+    if (feitos === 1 && f.segunda !== false && desdeLead >= (teste ? 2 * teste * 60000 : 20 * 3600000)) return 2;
+    return 0;
+  }
+  async function fazerFollowup(chat, n) {
+    const e = chat.eng, ag = agenteDe(chat);
+    if (!ag || !ag.ativo || emSilencio(ag) || processando.has(chat.id)) return;
+    processando.add(chat.id);
+    if (!Array.isArray(e.followups)) e.followups = [];
+    try {
+      const numeroCfg = acharNumero(chat.numeroOficialId);
+      if (!numeroCfg) throw new Error("número da conversa não existe mais");
+      const lead = ultimaDoLead(chat);
+      const horas = Math.max(1, Math.round((Date.now() - ((lead && lead.m.ts) || Date.now())) / 3600000));
+      const pedido = await montarPedido(chat, ag, (lead && (lead.m.transcricao || lead.m.content)) || "");
+      const nota = `[nota do sistema — não é mensagem do contato] O contato não responde há cerca de ${horas} hora(s).${n === 2 ? " Esta é a última tentativa de retomar." : ""} Se fizer sentido, escreva UMA mensagem curta e natural retomando de onde a conversa parou: sem repetir a última pergunta igualzinha, sem pressão e sem falar de preço. Se a conversa já tinha terminado (o contato recusou, se despediu, disse que não tem interesse ou pediu pra parar), não escreva nada.`;
+      const r = await conversar({
+        modelo: ag.modelo, chaves: chaves(), maxRodadas: 2,
+        sistemaFixo: pedido.sistemaFixo, sistemaContexto: pedido.sistemaContexto,
+        mensagens: [...historicoIA(chat), { papel: "lead", texto: nota }], ferramentas: pedido.ferramentas,
+        executar: async () => "Agora não use ferramentas: só escreva a mensagem de retomada (ou nada).",
+      });
+      e.custoUSD = +((e.custoUSD || 0) + r.custoUSD).toFixed(6);
+      registrarUso(r.custoUSD, "resposta", r.modelo);
+      const pn = primeiroNome((e.contato && e.contato.nome) || (chat.nome !== chat.numero ? chat.nome : ""));
+      const texto = r.texto && !r.recusa ? limparResposta(r.texto, { primeiroNome: pn, contato: contatoDe(chat) }) : "";
+      // o lead respondeu enquanto a IA pensava? então não é mais follow-up
+      const ult = (chat.mensagens || [])[chat.mensagens.length - 1];
+      if (!texto || !ult || ult.role !== "me") { e.followups.push({ em: Date.now(), n, pulou: true }); salvar(); return; }
+      const partes = dividirResposta(texto, { quebrar: !(ag.config && ag.config.quebrar_mensagens === false) });
+      for (let k = 0; k < partes.length; k++) {
+        await sleep(atrasoDigitacao(partes[k], k));
+        const agoraUlt = (chat.mensagens || [])[chat.mensagens.length - 1];
+        if (agoraUlt && agoraUlt.role === "them") break;
+        await enviarComoIA(chat, numeroCfg, partes[k]);
+      }
+      e.followups.push({ em: Date.now(), n, texto: texto.slice(0, 200) });
+      registrarAtividade(chat, { tipo: "followup", autor: "ia", descricao: `A IA retomou a conversa (follow-up ${n})` });
+      salvar();
+    } catch (err) {
+      e.followups.push({ em: Date.now(), n, erro: String((err && err.message) || err).slice(0, 120) }); // não fica tentando em loop
+      console.error("[eng] follow-up falhou", chat.numero, err && err.message);
+      salvar();
+    } finally { processando.delete(chat.id); }
+  }
+  function rodarFollowups(agora) {
+    const f = cfg().followup || {};
+    if (!f.ativo || !dentroHorario(agora) || followupAndando.size >= 2) return;
+    for (const chat of Object.values(db.waChats || {})) {
+      if (followupAndando.size >= 2) break;
+      if (!chat || followupAndando.has(chat.id)) continue;
+      const n = precisaFollowup(chat, agora);
+      if (!n) continue;
+      followupAndando.add(chat.id);
+      fazerFollowup(chat, n).finally(() => followupAndando.delete(chat.id));
+    }
+  }
+
+  /* ---------------- v3.6: sugestão da 1ª mensagem pro vendedor ---------------- */
+  async function gerarSugestao(chat) {
+    const e = chat.eng;
+    if (!e || cfg().sugestaoVendedor === false || e.sugestao) return;
+    const pn = primeiroNome((e.contato && e.contato.nome) || (chat.nome !== chat.numero ? chat.nome : ""));
+    const conversa = (chat.mensagens || []).filter((m) => !m.template && (m.ts || 0) >= (e.disparadoEm || 0) - 2000).slice(-10)
+      .map((m) => (m.role === "them" ? "Contato: " : "Escola: ") + String(m.transcricao || m.content || "").replace(/\s+/g, " ").slice(0, 300)).join("\n");
+    const r = await Promise.race([
+      escrever({
+        modelo: cfg().modeloLeitura, chaves: chaves(), maxTokens: 400,
+        sistema: "Você ajuda um vendedor da Escola Instructiva no WhatsApp. Escreva a PRIMEIRA mensagem que o vendedor vai mandar agora pra esse contato, continuando a conversa no mesmo número. Regras: 2 a 4 linhas, natural, sem parecer robô; comece cumprimentando pelo primeiro nome se souber; o vendedor se apresenta como {vendedor}, da Escola Instructiva (escreva literalmente {vendedor}); retome o que o contato disse ou pediu; termine com UMA pergunta que leve a conversa pra frente. Não invente preço, desconto nem condição. Não diga que houve transferência. Responda só com a mensagem.",
+        texto: `Primeiro nome do contato: ${pn || "(não sei)"}\nResumo da IA: ${(e.nota && e.nota.resumo) || "-"}\nRespostas: ${JSON.stringify((e.nota && e.nota.respostas) || e.qualificacao || {}).slice(0, 600)}\n\nConversa até aqui:\n${conversa}`,
+      }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error("demorou")), 12000)),
+    ]);
+    registrarUso(r.custoUSD, "leitura", r.modelo);
+    const t = String(r.texto || "").trim().replace(/^["“]|["”]$/g, "");
+    if (t) { e.sugestao = t.slice(0, 700); salvar(); }
+  }
+
   /* ---------------- relógio: prazo, fila e conversas paradas ---------------- */
   function vigiar() {
     if (!db.waChats) return;
@@ -971,6 +1070,7 @@ export function instalarEngenharia(ctx) {
       }
     }
     if (mudou) salvar();
+    try { rodarFollowups(agora); } catch (e) { console.error("[eng] follow-up:", e.message); }
   }
   setInterval(() => { try { vigiar(); } catch (e) { console.error("[eng] vigia:", e.message); } }, 30000).unref();
 
@@ -985,6 +1085,7 @@ export function instalarEngenharia(ctx) {
       nomeIA: c.nomeIA, treinamento: c.treinamento, mensagemForaHorario: c.mensagemForaHorario,
       prazoMin: c.prazoMin, tentativas: c.tentativas, limiteAbertos: c.limiteAbertos, esperaSeg: c.esperaSeg,
       horario: c.horario, aviso: c.aviso, ritmoPorMin: c.ritmoPorMin, pularClientes: c.pularClientes, pularEmAtendimentoDias: c.pularEmAtendimentoDias,
+      followup: c.followup, sugestaoVendedor: c.sugestaoVendedor !== false,
       modelos: listaModelos(), uso: c.uso, dentroHorario: dentroHorario(), unidadeNome: unidadeNome(),
       saiu: Object.keys(c.optout).length,
     };
@@ -1010,6 +1111,12 @@ export function instalarEngenharia(ctx) {
     if (b.esperaSeg !== undefined) c.esperaSeg = num(b.esperaSeg, 0, 60, 8);
     if (b.ritmoPorMin !== undefined) c.ritmoPorMin = num(b.ritmoPorMin, 5, 600, 40);
     if (b.pularClientes !== undefined) c.pularClientes = !!b.pularClientes;
+    if (b.followup && typeof b.followup === "object") {
+      if (b.followup.ativo !== undefined) c.followup.ativo = !!b.followup.ativo;
+      if (b.followup.horas !== undefined) c.followup.horas = num(b.followup.horas, 1, 12, 3);
+      if (b.followup.segunda !== undefined) c.followup.segunda = !!b.followup.segunda;
+    }
+    if (b.sugestaoVendedor !== undefined) c.sugestaoVendedor = !!b.sugestaoVendedor;
     if (b.pularEmAtendimentoDias !== undefined) c.pularEmAtendimentoDias = num(b.pularEmAtendimentoDias, 0, 365, 30);
     if (b.horario && typeof b.horario === "object") for (const d of DIAS) if (b.horario[d]) {
       const x = b.horario[d], hh = (s, pad) => (/^\d{2}:\d{2}$/.test(String(s)) ? String(s) : pad);
@@ -1060,6 +1167,7 @@ export function instalarEngenharia(ctx) {
       if (!e || e.ponte) continue;
       const lead = chat.nome && chat.nome !== chat.numero ? chat.nome : chat.numero;
       if (e.estado === "qualificando") r.conversando++;
+      for (const f of e.followups || []) if (f.em >= hoje && !f.pulou && !f.erro) r.followups = (r.followups || 0) + 1;
       if (e.estado === "fila") r.fila++;
       if (e.estado === "com_vendedor" && !e.primeiraRespostaVendedorEm && chat.vendedorId && !chat.encerrado && (e.prazoEm || (chat.atribuidoEm || e.passadoEm || 0) >= hoje)) {
         const s = V(chat.vendedorId, chat.vendedorNome);
@@ -1089,7 +1197,7 @@ export function instalarEngenharia(ctx) {
     return {
       agora: Date.now(), dentroHorario: dentroHorario(), horario: textoHorario(), prazoMin: c.prazoMin, tentativas: c.tentativas, limiteAbertos: c.limiteAbertos,
       iaLigada: ativa(), proximo: proximoDaVez(),
-      resumo: { conversando: r.conversando, fila: r.fila, aguardando: r.aguardando, passados: r.passados, atendidos: r.atendidos, redistribuidos: r.redistribuidos, foraHorario: r.foraHorario, mediaRespMin: r.nResp ? Math.round(r.somaResp / r.nResp / 60000) : null },
+      resumo: { followups: r.followups || 0, followupLigado: !!(c.followup && c.followup.ativo), conversando: r.conversando, fila: r.fila, aguardando: r.aguardando, passados: r.passados, atendidos: r.atendidos, redistribuidos: r.redistribuidos, foraHorario: r.foraHorario, mediaRespMin: r.nResp ? Math.round(r.somaResp / r.nResp / 60000) : null },
       vendedores: Object.values(vend).map(({ somaResp, ...s }) => ({ ...s, mediaRespMin: s.nResp ? Math.round(somaResp / s.nResp / 60000) : null })),
       abertos, feed: feed.slice(0, 40),
       ponte: p ? { ativa: p.ativa(), unidade: p.nomeOutra } : null,

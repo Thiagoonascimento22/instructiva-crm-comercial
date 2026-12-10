@@ -136,7 +136,7 @@ export function instalarPonte(ctx) {
       } else {
         chat.eng = { estado: "com_vendedor", ponte: true, vendedorId: u.id, passadoEm: agora, prazoEm: Number(b.prazoEm) || null,
           nota: b.nota || null, qualificacao: b.qualificacao || {}, campos: b.campos || {}, temperatura: b.temperatura || null,
-          tentativas: [tent], atividades: [], notaNoLead: false };
+          tentativas: [tent], atividades: [], notaNoLead: false, sugestao: b.sugestao ? String(b.sugestao).slice(0, 700) : undefined };
       }
       if (!Array.isArray(chat.notas)) chat.notas = [];
       const quem = b.por ? b.por + " (" + nomeOutra + ") transferiu" : "A IA de " + nomeOutra + " passou";
@@ -254,7 +254,7 @@ export function instalarPonte(ctx) {
       numero: { phoneNumberId: n.phoneNumberId, wabaId: n.wabaId, numero: n.numero, apelido: n.apelido },
       vendedorId: v.idRemoto, origem, prazoEm: e.prazoEm || null, nota: e.nota || null,
       qualificacao: e.qualificacao || {}, campos: e.campos || {}, temperatura: e.temperatura || null,
-      campanha: chat.campanha || "", mensagens: mensagensParaPonte(chat), por: por || undefined,
+      campanha: chat.campanha || "", mensagens: mensagensParaPonte(chat), por: por || undefined, sugestao: e.sugestao || undefined,
     };
     await comTentativas(() => chamar("/api/ponte/receber", corpo, 10000), 3, 3000);
     st.enviados++;
