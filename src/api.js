@@ -167,6 +167,7 @@ export const api = {
   engSalvarVendedor: (id, dados) => req("PUT", "/api/eng/vendedores/" + encodeURIComponent(id), dados),
   engMeusAvisos: () => req("GET", "/api/eng/meus-avisos"),
   engMinhaFila: () => req("GET", "/api/eng/minha-fila"),
+  ondeIA: () => req("GET", "/api/eng/onde-ia"),
   engAvisoLido: (id) => req("POST", "/api/eng/avisos/" + encodeURIComponent(id) + "/lido"),
   engPipeline: (dias, campanhaId) => req("GET", "/api/eng/pipeline?dias=" + (dias || 30) + (campanhaId ? "&campanhaId=" + encodeURIComponent(campanhaId) : "")),
   engMetricas: (dias, campanhaId) => req("GET", "/api/eng/metricas?dias=" + (dias || 30) + (campanhaId ? "&campanhaId=" + encodeURIComponent(campanhaId) : "")),

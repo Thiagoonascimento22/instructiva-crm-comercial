@@ -1030,6 +1030,11 @@ export function instalarEngenharia(ctx) {
     return esc ? { id: esc.id, nome: esc.nome, unidade: esc.unidade || null } : null;
   }
   app.get("/api/eng/distribuicao", auth, gerenteOnly, (req, res) => {
+    const p = ponte();
+    if (p && !p.iaAqui()) return p.daUnidadeDaIA("/api/ponte/distribuicao").then((j) => res.json(p.traduzirDistribuicao(j))).catch((e) => res.status(502).json({ error: "Não consegui buscar em " + p.nomeOutra + ": " + e.message }));
+    res.json(dadosDistribuicao());
+  });
+  function dadosDistribuicao() {
     const c = cfg();
     const d0 = new Date(); d0.setHours(0, 0, 0, 0);
     const hoje = d0.getTime();
@@ -1068,15 +1073,15 @@ export function instalarEngenharia(ctx) {
     for (const id of ids) abertos[id] = abertosDe(id);
     feed.sort((a, b) => b.em - a.em);
     const p = ponte();
-    res.json({
+    return {
       agora: Date.now(), dentroHorario: dentroHorario(), horario: textoHorario(), prazoMin: c.prazoMin, tentativas: c.tentativas, limiteAbertos: c.limiteAbertos,
       iaLigada: ativa(), proximo: proximoDaVez(),
       resumo: { conversando: r.conversando, fila: r.fila, aguardando: r.aguardando, passados: r.passados, atendidos: r.atendidos, redistribuidos: r.redistribuidos, foraHorario: r.foraHorario, mediaRespMin: r.nResp ? Math.round(r.somaResp / r.nResp / 60000) : null },
       vendedores: Object.values(vend).map(({ somaResp, ...s }) => ({ ...s, mediaRespMin: s.nResp ? Math.round(somaResp / s.nResp / 60000) : null })),
       abertos, feed: feed.slice(0, 40),
       ponte: p ? { ativa: p.ativa(), unidade: p.nomeOutra } : null,
-    });
-  });
+    };
+  }
   app.get("/api/eng/vendedores", auth, gerenteOnly, (req, res) => {
     const lista = (db.users || []).filter((u) => (u.role === "vendedor" || u.role === "gerente") && u.ativo).map((u) => ({ id: u.id, nome: u.nome, role: u.role, foto: u.foto || "", recebendo: !!u.oficialAtivo, peso: pesoDe(u), telefoneAviso: u.telefoneAviso || "", abertos: abertosDe(u.id) }));
     res.json(lista);
@@ -1229,6 +1234,9 @@ export function instalarEngenharia(ctx) {
   }
   app.get("/api/eng/metricas", auth, gerenteOnly, (req, res) => {
     const dias = Math.max(1, Math.min(365, Number(req.query.dias) || 30));
+    // v3.5.8: a IA mora na outra unidade → mostra as métricas de lá (são as mesmas pras duas cidades)
+    const p = ponte();
+    if (p && !p.iaAqui()) return p.daUnidadeDaIA("/api/ponte/metricas?dias=" + dias + "&campanhaId=" + encodeURIComponent(String(req.query.campanhaId || ""))).then((j) => res.json(j)).catch((e) => res.status(502).json({ error: "Não consegui buscar em " + p.nomeOutra + ": " + e.message }));
     res.json(calcularMetricas(dias, String(req.query.campanhaId || "")));
   });
 
@@ -1394,6 +1402,7 @@ Regras:
     // v3.2: usado pelas telas da Clara (server/clara/rotas.js)
     agentes, agentePorId, agentePadrao, novoAgente, normalizarConfig, agenteDe, etapasIA, etapaPorId, etapaDe, etapaEntradaIA,
     moverEtapa, registrarAtividade, contatoDe, simular, promptCompleto, analisar, atribuir, avisarVendedor, escolherVendedor, leadNoPipeline, novoAviso, elegiveis, abertosDe,
+    calcularMetricas, dadosDistribuicao,
     marcarSaiu, chaveFone, vendasPorFone, vendaDoChat, dentroHorario, prazoDoVendedor, textoHorario, proximaAbertura, unidadeNome, chaves, kb, agendarResposta, iaDoChat,
   };
 }

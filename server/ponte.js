@@ -21,6 +21,9 @@ export function instalarPonte(ctx) {
   const CHAVE = String(process.env.PONTE_CHAVE || "");
   const URL_OUTRA = String(process.env.PONTE_URL || "").replace(/\/+$/, "");
   const ativa = () => process.env.PONTE_ATIVA === "1" && CHAVE.length >= 16 && /^https?:\/\//.test(URL_OUTRA);
+  // v3.5.8: em qual unidade a IA mora (as telas da IA só aparecem lá; a outra mostra as métricas de lá)
+  const UNIDADE_IA = String(process.env.PONTE_IA || "toledo").toLowerCase();
+  const iaAqui = () => !ativa() || !UNIDADE || UNIDADE === UNIDADE_IA;
   const PREFIXO = "ponte:";
   const nomeOutra = UNIDADE === "toledo" ? "Jesuítas" : UNIDADE === "jesuitas" ? "Toledo" : "outra unidade";
   const st = { ultimaSync: 0, erro: "", remotos: [], recentes: {}, enviados: 0, falhas: 0, retirados: 0, atendeu: 0 };
@@ -258,6 +261,7 @@ export function instalarPonte(ctx) {
     log(`passou ${chat.numero} → ${v.nome} (${nomeOutra})`);
   }
   function retirar(chat, idAnterior, novoNome) {
+    if (!ativa()) return;
     const n = acharNumero(chat.numeroOficialId);
     if (!n) return;
     const corpo = { telefone: chat.numero, phoneNumberId: n.phoneNumberId, vendedorId: String(idAnterior).slice(PREFIXO.length), para: novoNome };
@@ -293,6 +297,29 @@ export function instalarPonte(ctx) {
     res.json({ ok: true });
   });
 
+  // v3.5.8: a unidade da IA entrega métricas e distribuição pra outra mostrar igual
+  app.get("/api/ponte/metricas", soPonte, (req, res) => {
+    try { const dias = Math.max(1, Math.min(365, Number(req.query.dias) || 30)); res.json(eng().calcularMetricas(dias, String(req.query.campanhaId || ""))); }
+    catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  app.get("/api/ponte/distribuicao", soPonte, (req, res) => {
+    try { res.json(eng().dadosDistribuicao()); } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  const daUnidadeDaIA = (caminho) => chamar(caminho, null, 15000);
+  // os ids vêm do ponto de vista da unidade da IA: "ponte:X" é gente DAQUI (X) e "Y" é gente de LÁ (ponte:Y)
+  const troca = (id) => (String(id || "").startsWith(PREFIXO) ? String(id).slice(PREFIXO.length) : id ? PREFIXO + id : id);
+  function traduzirDistribuicao(j) {
+    if (!j || typeof j !== "object") return j;
+    const out = { ...j };
+    out.vendedores = (j.vendedores || []).map((v) => ({ ...v, id: troca(v.id) }));
+    out.abertos = Object.fromEntries(Object.entries(j.abertos || {}).map(([k, n]) => [troca(k), n]));
+    if (j.proximo) out.proximo = { ...j.proximo, id: troca(j.proximo.id), unidade: String(j.proximo.id || "").startsWith(PREFIXO) ? null : nomeOutra };
+    out.ponte = { ativa: true, unidade: nomeOutra };
+    out.daOutraUnidade = nomeOutra;
+    return out;
+  }
+  app.get("/api/eng/onde-ia", auth, (req, res) => res.json({ iaAqui: iaAqui(), unidadeIA: iaAqui() ? UNIDADE : nomeOutra }));
+
   // painel: situação da ponte + liga/desliga vendedor da outra unidade
   app.get("/api/eng/ponte", auth, gerenteOnly, (req, res) => res.json({
     ativa: ativa(), unidadeRemota: nomeOutra, ok: fresco(), ultimaSync: st.ultimaSync, erro: st.erro,
@@ -310,5 +337,5 @@ export function instalarPonte(ctx) {
   });
 
   if (ativa()) log(`LIGADA nesta unidade (${UNIDADE || "?"}) ⇄ ${nomeOutra}`);
-  return { ativa, ehRemoto, remotosElegiveis, abertosRemoto, enviarLead, retirar, noEnvioVendedor, filtroEntrada, sincronizar, nomeOutra, transferir };
+  return { ativa, ehRemoto, remotosElegiveis, abertosRemoto, enviarLead, retirar, noEnvioVendedor, filtroEntrada, sincronizar, nomeOutra, transferir, iaAqui, daUnidadeDaIA, traduzirDistribuicao };
 }

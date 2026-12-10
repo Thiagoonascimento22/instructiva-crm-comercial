@@ -97,7 +97,7 @@ function BarrasH({ itens, total }) {
 }
 
 /* ---------------- Métricas da IA ---------------- */
-export function MetricasIA({ showToast, onCerebro, onAbrirConversa }) {
+export function MetricasIA({ showToast, onCerebro, onAbrirConversa, iaAqui = true }) {
   const [d, setD] = useState(null);
   const [dias, setDias] = useState(30);
   const [camp, setCamp] = useState("");
@@ -114,10 +114,11 @@ export function MetricasIA({ showToast, onCerebro, onAbrirConversa }) {
             {((d && d.campanhas) || []).map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
           </select>
         </div>
-        {d && !d.erro && <div className="ia-cerebros">Conversa: <b>{d.ia.modelo}</b> · Análises: <b>{d.ia.modeloAnalises}</b> <button type="button" className="ia-link" onClick={onCerebro}>trocar</button></div>}
+        {d && !d.erro && iaAqui && <div className="ia-cerebros">Conversa: <b>{d.ia.modelo}</b> · Análises: <b>{d.ia.modeloAnalises}</b> <button type="button" className="ia-link" onClick={onCerebro}>trocar</button></div>}
+        {d && !d.erro && !iaAqui && <div className="ia-cerebros">A IA fica no CRM de Toledo: aqui você vê os mesmos números de lá.</div>}
       </div>
-      <PainelDistribuicao showToast={showToast} abrirConversa={onAbrirConversa} />
-      <AnaliseCompleta dias={dias} camp={camp} showToast={showToast} onCerebro={onCerebro} />
+      <PainelDistribuicao showToast={showToast} abrirConversa={onAbrirConversa} semRegras={!iaAqui} />
+      {iaAqui && <AnaliseCompleta dias={dias} camp={camp} showToast={showToast} onCerebro={onCerebro} />}
       {!d ? <div className="panel" style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div>
         : d.erro ? <div className="panel" style={{ padding: 24 }}>Não consegui carregar as métricas.</div>
         : <PainelMetricas d={d} />}
@@ -430,7 +431,7 @@ function Relatorio({ r, showToast }) {
 const hhmm = (ts) => new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 const faltaTxt = (ms) => { if (ms <= 0) return "estourou"; const m = Math.floor(ms / 60000), s = Math.floor((ms % 60000) / 1000); return m ? m + " min" : s + " s"; };
 
-export function PainelDistribuicao({ showToast, abrirConversa }) {
+export function PainelDistribuicao({ showToast, abrirConversa, semRegras = false }) {
   const [d, setD] = useState(null);
   const [locais, setLocais] = useState([]);
   const [ponte, setPonte] = useState(null);
@@ -488,6 +489,7 @@ export function PainelDistribuicao({ showToast, abrirConversa }) {
             ? <span className={"dist-chip " + (ponte.ok ? "ok" : "erro")}>{ponte.ok ? `${nomeUnid} + ${ponte.unidadeRemota} no mesmo rodízio` : `Sem conexão com ${ponte.unidadeRemota} (só ${nomeUnid} recebe)`}</span>
             : null)}
           {!d.iaLigada && <span className="dist-chip erro">Nenhuma IA ligada</span>}
+          {d.daOutraUnidade && <span className="dist-chip">Números do CRM de {d.daOutraUnidade}, onde a IA fica</span>}
         </div>
       </div>
 
@@ -569,7 +571,7 @@ export function PainelDistribuicao({ showToast, abrirConversa }) {
         </div>
       </div>
 
-      <RegrasPassagem showToast={showToast} />
+      {semRegras ? <p className="dist-nota">Prazo, horário e limite da passagem ficam no CRM de Toledo, onde a IA fica.</p> : <RegrasPassagem showToast={showToast} />}
     </section>
   );
 }

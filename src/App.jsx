@@ -5,6 +5,8 @@ import { LOGO_FULL, LOGO_LIGHT } from "./logos.js";
 // v3.3: telas da IA num pedaço separado (só baixa quando alguém abre)
 const MetricasIA = lazy(() => import("./ia-telas.jsx").then((m) => ({ default: m.MetricasIA })));
 const PainelDistribuicao = lazy(() => import("./ia-telas.jsx").then((m) => ({ default: m.PainelDistribuicao })));
+// v3.5.8: a IA mora em Toledo; em Jesuítas as telas de treinar/pipeline da IA somem e as métricas vêm de lá
+let IA_NA_UNIDADE = true;
 const Carregando = () => <div className="panel" style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div>;
 
 function Portal({ children }) {
@@ -362,6 +364,8 @@ export default function App() {
   });
   useEffect(() => { try { localStorage.setItem("instructiva_view", view); } catch (e) {} }, [view]);
   const [waTarget, setWaTarget] = useState(null);
+  const [iaAqui, setIaAqui] = useState(true);
+  useEffect(() => { api.ondeIA().then((r) => { const v = !(r && r.iaAqui === false); IA_NA_UNIDADE = v; setIaAqui(v); }).catch(() => {}); }, []);
   // v3.2: vários pipelines (submenu do Pipeline)
   const [pipelineAtual, setPipelineAtualSt] = useState(() => { try { return localStorage.getItem("instructiva_pipeline") || "principal"; } catch (_) { return "principal"; } });
   const [pipelines, setPipelines] = useState([]);
@@ -371,6 +375,7 @@ export default function App() {
   function abrirPipeline(id) { try { localStorage.setItem("instructiva_pipeline", id); } catch (_) {} setPipelineAtualSt(id); }
   useEffect(() => { if (user && !user.precisaOnboarding) api.ofPipelines().then((l) => setPipelines(Array.isArray(l) ? l : [])).catch(() => {}); }, [user]);
   useEffect(() => { if (view === "engenharia") setView("treinarIA"); else if (view === "baseleads") setView("crm"); else if (view === "cerebroIA") abrirCerebro(); }, [view]);
+  useEffect(() => { if (!iaAqui && (view === "treinarIA" || view === "funilIA" || view === "cerebroIA")) setView("metricasIA"); }, [iaAqui, view]);
   // v3.1: link do aviso no WhatsApp (?chat=...) abre a conversa direto
   useEffect(() => {
     try {
@@ -542,7 +547,7 @@ export default function App() {
       tela("analiseia") && mod("caixa") && { k: "analiseia", ic: I.brilho, label: "Análise IA" },
     ] },
     { t: "Inteligência", itens: [
-      isGer && mod("disparo") && { k: "treinarIA", ic: I.spark, label: "Treinar a IA" },
+      isGer && mod("disparo") && iaAqui && { k: "treinarIA", ic: I.spark, label: "Treinar a IA" },
       isGer && mod("disparo") && { k: "metricasIA", ic: I.trend, label: "Métricas da IA" },
     ] },
     { t: "Gestão", itens: [
@@ -608,7 +613,7 @@ export default function App() {
             <div key={g.t} className="nav-grupo">
               <div className="nav-grupo-t">{g.t}</div>
               {g.itens.map((it) => it.sub
-                ? <NavPipelines key={it.k} ic={it.ic} label={it.label} pipelines={pipelines} setPipelines={setPipelines} atual={view === "crm" ? pipelineAtual : view === "funilIA" ? "ia" : null} isGer={isGer} showToast={showToast}
+                ? <NavPipelines key={it.k} ic={it.ic} label={it.label} pipelines={iaAqui ? pipelines : (pipelines || []).filter((p) => p.tipo !== "ia")} setPipelines={setPipelines} atual={view === "crm" ? pipelineAtual : view === "funilIA" ? "ia" : null} isGer={isGer} showToast={showToast}
                     onAbrir={(p) => { if (p.tipo === "ia") setView("funilIA"); else { abrirPipeline(p.id); setView("crm"); } }} />
                 : <NavBtn key={it.k} ic={it.ic} label={it.label} badge={it.badge} active={view === it.k} onClick={() => { if (it.k === "treinarIA") setRotaTreinar("/"); setView(it.k); }} />)}
             </div>
@@ -658,7 +663,7 @@ export default function App() {
           {view === "whatsapp" && tela("caixa") && mod("caixa") && <WhatsApp user={user} showToast={showToast} target={waTarget} onTargetUsed={() => setWaTarget(null)} recarregarSol={carregarMinhasSol} onAbrirLead={(isGer || vendPode("crm")) && mod("crm") ? (id) => { setCrmAbrir(id); setView("crm"); } : null} />}
           {view === "treinarIA" && isGer && <ClaraFrame key={rotaTreinar} rota={rotaTreinar} onAbrir={abrirDoClara} />}
           {view === "funilIA" && tela("funilIA") && <ClaraFrame rota="/funil" onAbrir={abrirDoClara} />}
-          {view === "metricasIA" && isGer && <Suspense fallback={<Carregando />}><MetricasIA showToast={showToast} onCerebro={abrirCerebro} onAbrirConversa={(id) => abrirDoClara("conversa", id)} /></Suspense>}
+          {view === "metricasIA" && isGer && <Suspense fallback={<Carregando />}><MetricasIA showToast={showToast} onCerebro={abrirCerebro} onAbrirConversa={(id) => abrirDoClara("conversa", id)} iaAqui={iaAqui} /></Suspense>}
           {passagemIA && <ModalPassagemIA onClose={() => setPassagemIA(false)} showToast={showToast} onAbrir={(id) => { setPassagemIA(false); abrirDoClara("conversa", id); }} />}
           {view === "disparo" && tela("disparo") && mod("disparo") && <OficialDisparo isGer={isGer} showToast={showToast} preset={disparoPreset} onPresetUsado={() => setDisparoPreset(null)} />}
           {view === "numeros" && isGer && mod("numeros") && <OficialNumeros showToast={showToast} />}
@@ -935,7 +940,7 @@ function ModalPassagemIA({ onClose, showToast, onAbrir }) {
           <div className="modal-head"><h3>Quem recebe os leads da IA</h3><button className="crm-x" onClick={onClose}>✕</button></div>
           <div style={{ padding: "4px 18px 18px" }}>
             <Suspense fallback={<div style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div>}>
-              <PainelDistribuicao showToast={showToast} abrirConversa={onAbrir} />
+              <PainelDistribuicao showToast={showToast} abrirConversa={onAbrir} semRegras={!IA_NA_UNIDADE} />
             </Suspense>
           </div>
         </div>
@@ -2956,7 +2961,7 @@ function ModalDisparo({ isGer = true, numeros, showToast, onClose, onDone, prese
               <div className="dispm-campo">
                 <label>Quem responder, vai pra quem?</label>
                 <select className="input" value={destinoLeads} onChange={(e) => setDestinoLeads(e.target.value)}>
-                  {isGer && <option value="ia">🤖 A IA qualifica e passa pro vendedor</option>}
+                  {isGer && IA_NA_UNIDADE && <option value="ia">🤖 A IA qualifica e passa pro vendedor</option>}
                   <option value="eu">Fica comigo (só eu atendo esses leads)</option>
                   {isGer && <option value="vendedor">Fica com um vendedor (escolher)</option>}
                   <option value="time">Distribuir pro time (rodízio de "Quem recebe os leads")</option>
