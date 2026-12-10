@@ -11606,7 +11606,11 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
           <span className="of-chat-nm-t">{c.nome}</span>
           {c.canal === "instagram" && <span className="of-pill ig">Instagram</span>}
           {c.comIA && <span className="of-pill ia">🤖 IA atendendo</span>}
-          {c.iaPassou && <span className="of-pill ok">✓ IA passou</span>}
+          {c.iaPassou && !(c.eng && c.eng.estado === "com_vendedor" && !c.eng.atendido) && <span className="of-pill ok">✓ IA passou</span>}
+          {c.eng && c.eng.estado === "com_vendedor" && !c.eng.atendido && c.vendedorId && (() => {
+            const rest = c.eng.prazoEm ? engMinRestantes(c.eng.prazoEm) : null;
+            return <span className={"of-aguardando" + (rest != null && rest <= 2 ? " urg" : "")} title="A IA passou esse lead e ele está esperando a primeira resposta"><i />{rest == null ? "aguardando resposta" : rest > 0 ? "responda em " + rest + " min" : "prazo acabou"}</span>;
+          })()}
           {c.origemDisparo && <span className="of-pill">{c.campanha || "Disparo"}</span>}
         </div>
         <div className="of-chat-last">{c.ultima && c.ultima.role === "me" ? <span className="eu">Você: </span> : null}{previaUltima(c.ultima)}</div>
@@ -13698,46 +13702,124 @@ function NotaIAFixa({ eng }) {
 // aviso flutuante: lead novo da IA (vendedor) e alertas (gerente). Pergunta a cada 15 s.
 function AvisosIA({ onAbrir }) {
   const [avisos, setAvisos] = useState([]);
+  const [fila, setFila] = useState([]); // v3.5.7: leads esperando a minha 1ª resposta (o sino)
+  const [aberto, setAberto] = useState(false);
+  const [perm, setPerm] = useState(() => (typeof Notification !== "undefined" ? Notification.permission : "unsupported"));
   const [, tick] = useState(0);
   const vistos = useRef(new Set());
+  const vistosFila = useRef(null);
+  const tituloOrig = useRef(typeof document !== "undefined" ? document.title.replace(/^\(\d+\)\s*🔥\s*/, "") : "");
+  const bipe = () => { try { const c = new (window.AudioContext || window.webkitAudioContext)(); const o = c.createOscillator(), g = c.createGain(); o.frequency.value = 880; g.gain.value = 0.08; o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + 0.18); } catch (_) {} };
   useEffect(() => {
     let vivo = true;
-    const buscar = () => api.engMeusAvisos().then((l) => {
-      if (!vivo) return;
-      const lista = Array.isArray(l) ? l : [];
-      const novos = lista.filter((a) => !vistos.current.has(a.id));
-      novos.forEach((a) => vistos.current.add(a.id));
-      if (novos.some((a) => a.tipo === "lead")) { try { const c = new (window.AudioContext || window.webkitAudioContext)(); const o = c.createOscillator(), g = c.createGain(); o.frequency.value = 880; g.gain.value = 0.08; o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + 0.18); } catch (_) {} }
-      setAvisos(lista);
-    }).catch(() => {});
+    const buscar = () => {
+      api.engMeusAvisos().then((l) => {
+        if (!vivo) return;
+        const lista = Array.isArray(l) ? l : [];
+        const novos = lista.filter((a) => !vistos.current.has(a.id));
+        novos.forEach((a) => vistos.current.add(a.id));
+        if (novos.some((a) => a.tipo === "lead")) bipe();
+        setAvisos(lista);
+      }).catch(() => {});
+      api.engMinhaFila().then((l) => {
+        if (!vivo) return;
+        const lista = Array.isArray(l) ? l : [];
+        // lead novo na minha fila: notificação do computador (aparece mesmo com o CRM minimizado)
+        if (vistosFila.current) {
+          for (const x of lista) if (!vistosFila.current.has(x.chatId)) {
+            try {
+              if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+                const n = new Notification("🔥 Lead novo da IA: " + x.nome, { body: (x.prazoEm ? "Responda em até " + Math.max(0, engMinRestantes(x.prazoEm)) + " min. " : "") + (x.resumo || "Clique pra abrir a conversa."), tag: "lead-" + x.chatId, requireInteraction: true });
+                n.onclick = () => { try { window.focus(); } catch (_) {} onAbrir(x.chatId); n.close(); };
+              }
+            } catch (_) {}
+          }
+        }
+        vistosFila.current = new Set(lista.map((x) => x.chatId));
+        setFila(lista);
+      }).catch(() => {});
+    };
     buscar();
     const t = setInterval(buscar, 15000);
-    const t2 = setInterval(() => tick((x) => x + 1), 20000);
+    const t2 = setInterval(() => tick((x) => x + 1), 15000);
     return () => { vivo = false; clearInterval(t); clearInterval(t2); };
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // título da aba: "(2) 🔥 …" e pisca quando a aba não está na frente
+  useEffect(() => {
+    const n = fila.length, base = tituloOrig.current;
+    if (!n) { document.title = base; return; }
+    let alt = false;
+    document.title = "(" + n + ") 🔥 " + base;
+    const t = setInterval(() => {
+      if (!document.hidden) { document.title = "(" + n + ") 🔥 " + base; return; }
+      alt = !alt;
+      document.title = alt ? "🔥 " + n + (n > 1 ? " leads esperando!" : " lead esperando!") : "(" + n + ") " + base;
+    }, 1200);
+    return () => { clearInterval(t); document.title = base; };
+  }, [fila.length]);
   async function fechar(a) { setAvisos((l) => l.filter((x) => x.id !== a.id)); try { await api.engAvisoLido(a.id); } catch (_) {} }
-  if (!avisos.length) return null;
+  async function pedirPermissao() {
+    try { if (typeof Notification === "undefined") return; const r = await Notification.requestPermission(); setPerm(r); if (r === "granted") new Notification("Pronto! 🔔", { body: "Quando a IA passar um lead pra você, aparece aqui, mesmo com o CRM minimizado." }); } catch (_) {}
+  }
+  const outros = avisos.filter((a) => a.tipo !== "lead");
   return (
     <Portal>
-      <div className="eng-avisos">
-        {avisos.slice(0, 4).map((a) => {
-          const rest = a.prazoEm ? engMinRestantes(a.prazoEm) : null;
-          return (
-            <div key={a.id} className={"eng-aviso " + a.tipo}>
-              <div className="eng-aviso-top">
-                <b>{a.tipo === "lead" ? "🔥 Lead novo da IA" : a.tipo === "perdeu" ? "⏱️ Prazo encerrado" : "⚠️ Atenção"}</b>
-                <button type="button" className="eng-aviso-x" onClick={() => fechar(a)} title="Fechar">✕</button>
+      <div className={"sino" + (fila.length ? " tem" : "")}>
+        <button type="button" className="sino-btn" onClick={() => { setAberto(!aberto); if (perm === "default") pedirPermissao(); }} aria-label={fila.length ? fila.length + " lead(s) esperando sua resposta" : "Avisos"} title={fila.length ? fila.length + " lead(s) esperando sua resposta" : "Avisos dos leads da IA"}>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
+          {fila.length > 0 && <span className="sino-n">{fila.length}</span>}
+          {!fila.length && (outros.length > 0 || perm === "default") && <span className="sino-ponto" />}
+        </button>
+        {aberto && (
+          <div className="sino-pop">
+            <div className="sino-tit">{fila.length ? `Esperando sua resposta (${fila.length})` : "Nenhum lead esperando você"}</div>
+            {fila.map((x) => {
+              const rest = x.prazoEm ? engMinRestantes(x.prazoEm) : null;
+              return (
+                <button key={x.chatId} type="button" className="sino-item" onClick={() => { setAberto(false); onAbrir(x.chatId); }}>
+                  <span className={"sino-bola" + (rest != null && rest <= 2 ? " urg" : "")} />
+                  <span className="sino-txt">
+                    <b>{x.nome}</b>
+                    <em>{rest == null ? "Sem prazo (chegou fora do horário)" : rest > 0 ? "Responda em " + rest + " min" : "O prazo acabou: responda já"}</em>
+                    {x.resumo && <small>{x.resumo}</small>}
+                  </span>
+                </button>
+              );
+            })}
+            {outros.length > 0 && <div className="sino-sub">Outros avisos</div>}
+            {outros.slice(0, 6).map((a) => (
+              <div key={a.id} className="sino-aviso">
+                <span><b>{a.tipo === "perdeu" ? "⏱️ " : "⚠️ "}{a.nome}</b> {a.texto}</span>
+                <button type="button" className="eng-aviso-x" onClick={() => fechar(a)} title="Dispensar">✕</button>
               </div>
-              <div className="eng-aviso-nome">{a.nome}</div>
-              <div className="eng-aviso-txt">{a.texto}</div>
-              <div className="eng-aviso-foot">
-                {rest != null && a.tipo === "lead" && <span className={rest <= 1 ? "urg" : ""}>{rest > 0 ? "Responda em " + rest + " min" : "Responda agora"}</span>}
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => { fechar(a); onAbrir(a.chatId); }}>Abrir conversa</button>
-              </div>
-            </div>
-          );
-        })}
+            ))}
+            {perm !== "granted" && perm !== "unsupported" && (
+              <button type="button" className="sino-perm" onClick={pedirPermissao}>{perm === "denied" ? "Os alertas do computador estão bloqueados no navegador (clique no cadeado da barra de endereço › Notificações › Permitir)" : "🔔 Ativar alerta no computador (avisa mesmo com o CRM minimizado)"}</button>
+            )}
+          </div>
+        )}
       </div>
+      {avisos.length > 0 && (
+        <div className="eng-avisos">
+          {avisos.slice(0, 4).map((a) => {
+            const rest = a.prazoEm ? engMinRestantes(a.prazoEm) : null;
+            return (
+              <div key={a.id} className={"eng-aviso " + a.tipo}>
+                <div className="eng-aviso-top">
+                  <b>{a.tipo === "lead" ? "🔥 Lead novo da IA" : a.tipo === "perdeu" ? "⏱️ Prazo encerrado" : "⚠️ Atenção"}</b>
+                  <button type="button" className="eng-aviso-x" onClick={() => fechar(a)} title="Fechar">✕</button>
+                </div>
+                <div className="eng-aviso-nome">{a.nome}</div>
+                <div className="eng-aviso-txt">{a.texto}</div>
+                <div className="eng-aviso-foot">
+                  {rest != null && a.tipo === "lead" && <span className={rest <= 1 ? "urg" : ""}>{rest > 0 ? "Responda em " + rest + " min" : "Responda agora"}</span>}
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => { fechar(a); onAbrir(a.chatId); }}>Abrir conversa</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </Portal>
   );
 }

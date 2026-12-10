@@ -1089,6 +1089,20 @@ export function instalarEngenharia(ctx) {
     res.json({ ok: true });
   });
   // avisos de cada pessoa (o CRM pergunta a cada 15 s)
+  // v3.5.7: leads que estão esperando a PRIMEIRA resposta dessa pessoa (o sino do CRM e a bolinha de "aguardando")
+  app.get("/api/eng/minha-fila", auth, (req, res) => {
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    const lista = [];
+    for (const chat of Object.values(db.waChats || {})) {
+      const e = chat && chat.eng;
+      if (!e || chat.vendedorId !== req.user.id || chat.encerrado || e.estado !== "com_vendedor" || e.primeiraRespostaVendedorEm) continue;
+      const desde = chat.atribuidoEm || e.passadoEm || 0;
+      if (!e.prazoEm && desde < d0.getTime() - 86400000) continue; // sem prazo e antigo: não fica tocando o sino pra sempre
+      lista.push({ chatId: chat.id, nome: chat.nome && chat.nome !== chat.numero ? chat.nome : chat.numero, prazoEm: e.prazoEm || null, desde, resumo: e.nota && e.nota.resumo ? String(e.nota.resumo).slice(0, 160) : "", ponte: !!(chat.ponte && chat.ponte.ativo) });
+    }
+    lista.sort((a, b) => (a.prazoEm || 9e15) - (b.prazoEm || 9e15) || a.desde - b.desde);
+    res.json(lista.slice(0, 30));
+  });
   app.get("/api/eng/meus-avisos", auth, (req, res) => {
     const lista = cfg().avisos.filter((a) => a.userId === req.user.id && !a.lido).slice(0, 20);
     res.json(lista);
@@ -1168,6 +1182,7 @@ export function instalarEngenharia(ctx) {
       if (e.estado === "saiu") funil.saiu++;
       for (const t of e.tentativas || []) {
         const s = pv(t.vendedorId);
+        if (t.nome && !s.nome) s.nome = t.nome; // v3.5.7: vendedor da outra cidade (pela ponte) não está nos usuários daqui
         s.recebidos++;
         if (t.atendeuEm) { s.atendidos++; s.tempos.push((t.atendeuEm - t.em) / 60000); }
         else if (t.estourou) s.naoAtendeu++;
@@ -1192,8 +1207,9 @@ export function instalarEngenharia(ctx) {
     const usuarios = new Map((db.users || []).map((u) => [u.id, u]));
     const vendedores = Array.from(porVend.entries()).filter(([id]) => id).map(([id, s]) => {
       const u = usuarios.get(id) || {};
+      const remoto = String(id).startsWith("ponte:");
       const tm = s.tempos.length ? s.tempos.reduce((a, b) => a + b, 0) / s.tempos.length : null;
-      return { id, nome: u.nome || "—", foto: u.foto || "", recebidos: s.recebidos, atendidos: s.atendidos, naoAtendeu: s.naoAtendeu, tempoMedioMin: tm == null ? null : +tm.toFixed(1), leadRespondeu: s.leadResp, leadNaoRespondeu: s.leadSemResp, vendas: s.vendas, faturamento: +s.faturamento.toFixed(2), conversao: s.recebidos ? +(100 * s.vendas / s.recebidos).toFixed(1) : 0, abertos: s.abertos };
+      return { id, nome: u.nome || s.nome || "—", unidade: remoto ? (String(s.nome || "").split(" · ")[1] || "outra cidade") : null, foto: u.foto || "", recebidos: s.recebidos, atendidos: s.atendidos, naoAtendeu: s.naoAtendeu, tempoMedioMin: tm == null ? null : +tm.toFixed(1), leadRespondeu: s.leadResp, leadNaoRespondeu: s.leadSemResp, vendas: s.vendas, faturamento: +s.faturamento.toFixed(2), conversao: s.recebidos ? +(100 * s.vendas / s.recebidos).toFixed(1) : 0, abertos: s.abertos };
     }).sort((a, b) => b.vendas - a.vendas || b.faturamento - a.faturamento || b.recebidos - a.recebidos);
     ia.custoUSD = +ia.custoUSD.toFixed(5);
     // série diária completa (dias sem movimento aparecem zerados)
