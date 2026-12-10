@@ -1,3 +1,4 @@
+import crypto from "crypto";
 /* ============================================================
    CANAL OFICIAL (WhatsApp Cloud API / Meta) + DISTRIBUIÇÃO
    ------------------------------------------------------------
@@ -5257,7 +5258,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     if (!chat.vendedorId) atribuirLead(chat);
   }
 
-  async function processarWebhook(body, jaRepassado, reprocesso) {
+  async function processarWebhook(body, jaRepassado, reprocesso, original) {
     if (!reprocesso) {
       // === diagnóstico: guarda as últimas chamadas recebidas (pra depurar) ===
       if (!db.oficial.webhookLog) db.oficial.webhookLog = [];
@@ -5286,14 +5287,16 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
       if (!jaRepassado) {
         const destinos = (db.oficial.webhookReenvio || []).filter((u) => /^https?:\/\//i.test(u));
         if (destinos.length) {
-          const corpo = JSON.stringify(body);
+          // repassa os MESMOS bytes e a assinatura da Meta (o outro sistema confere do mesmo jeito)
+          const corpo = original && original.raw ? original.raw.toString("utf8") : JSON.stringify(body);
+          const cabecalhos = { "Content-Type": "application/json", ...(original && original.assinatura ? { "x-hub-signature-256": String(original.assinatura) } : {}) };
           for (const base of destinos) {
             const alvo = base.replace(/\/+$/, "") + "/api/oficial/webhook?fwd=1";
             // v3.5.4: se o outro sistema estiver reiniciando (publicação), tenta de novo por até ~4 min (antes a mensagem se perdia)
             const ESPERAS = [3000, 8000, 15000, 30000, 60000, 120000];
             const tentar = async (n) => {
               try {
-                const r = await fetch(alvo, { method: "POST", headers: { "Content-Type": "application/json" }, body: corpo, signal: AbortSignal.timeout(6000) });
+                const r = await fetch(alvo, { method: "POST", headers: cabecalhos, body: corpo, signal: AbortSignal.timeout(6000) });
                 if (r.ok || (r.status >= 400 && r.status < 500)) return; // entregue (ou recusado de vez)
                 throw new Error("HTTP " + r.status);
               } catch (e) {
@@ -5399,16 +5402,36 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     salvar();
   }
 
+  // v3.7: confere se o evento veio mesmo da Meta (X-Hub-Signature-256 com o App Secret).
+  // Com META_APP_SECRET só ANOTA; recusa de verdade só com META_ASSINATURA_OBRIGATORIA=1 (depois de ver que tudo bate).
+  const assinatura = { ok: 0, falhas: 0, ultimaFalhaEm: 0, avisouOk: false, avisouFalha: 0 };
+  function assinaturaValida(req) {
+    const seg = String(process.env.META_APP_SECRET || "");
+    if (!seg) return null;
+    const sig = String(req.headers["x-hub-signature-256"] || "");
+    if (!req.rawBody || !sig.startsWith("sha256=")) return false;
+    const esperado = crypto.createHmac("sha256", seg).update(req.rawBody).digest("hex");
+    const a = Buffer.from(sig.slice(7)), b = Buffer.from(esperado);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+  app.get("/api/oficial/webhook-assinatura", auth, gerenteOnly, (req, res) => res.json({ configurada: !!process.env.META_APP_SECRET, obrigatoria: process.env.META_ASSINATURA_OBRIGATORIA === "1", ok: assinatura.ok, falhas: assinatura.falhas, ultimaFalhaEm: assinatura.ultimaFalhaEm }));
   app.post("/api/oficial/webhook", async (req, res) => {
     // responde 200 sempre e rápido (a Meta exige)
     res.sendStatus(200);
     const body = req.body || {};
+    const valida = assinaturaValida(req);
+    if (valida === true) { assinatura.ok++; if (!assinatura.avisouOk) { assinatura.avisouOk = true; console.log("[webhook] assinatura da Meta conferida ✓"); } }
+    else if (valida === false) {
+      assinatura.falhas++; assinatura.ultimaFalhaEm = Date.now();
+      if (Date.now() - assinatura.avisouFalha > 600000) { assinatura.avisouFalha = Date.now(); console.error("[webhook] evento com assinatura que NÃO bate (" + assinatura.falhas + " até agora)" + (process.env.META_ASSINATURA_OBRIGATORIA === "1" ? ": ignorado" : ": processado mesmo assim (modo observação)")); }
+      if (process.env.META_ASSINATURA_OBRIGATORIA === "1") return;
+    }
     let eventoId = null;
     if (armazem && armazem.ativo) {
       try { eventoId = await armazem.guardarEvento(body); } catch (e) { console.error("[webhook] não guardei o evento:", e.message); }
     }
     let erro = null;
-    try { await processarWebhook(body, req.query.fwd === "1", false); }
+    try { await processarWebhook(body, req.query.fwd === "1", false, { raw: req.rawBody, assinatura: req.headers["x-hub-signature-256"] }); }
     catch (e) { erro = e.message; console.error("Erro no webhook oficial:", e.message); }
     if (eventoId) armazem.eventoProcessado(eventoId, erro).catch(() => {});
   });

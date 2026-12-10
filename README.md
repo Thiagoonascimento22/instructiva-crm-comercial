@@ -29,6 +29,8 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
 | Banco em Postgres | variável `ARMAZENAMENTO=postgres` + `DATABASE_URL=${{Postgres.DATABASE_URL}}` | arquivos (`/data/crm.json`, `/data/waChats.json`) |
 | IA que atende (Clara) | Inteligência › Treinar a IA › Avançado › IA ativa | desligada |
 | Pipeline rápido (só baixa o que mudou) | variável `CRM_INCREMENTAL` (`1` liga, `0` desliga) | sem a variável: ligado só em Toledo |
+| Senhas embaralhadas no banco | variável `SENHAS_EMBARALHADAS=1` | desligado: grava como antes (o login aceita as duas formas) |
+| Conferir a assinatura da Meta no webhook | variável `META_APP_SECRET` (só confere e anota) + `META_ASSINATURA_OBRIGATORIA=1` (passa a recusar) | sem as variáveis: não confere |
 
 - **Postgres** (`server/armazem.js`): conversas, leads e índices gravados linha a linha, só o que mudou.
   A marca `/data/ARMAZENAMENTO.json` diz quem é a fonte. Para voltar aos arquivos, tire a variável
@@ -73,6 +75,12 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
   da conversa com a IA ganha uma retomada depois de X horas (padrão 3) e uma última perto de fechar as 24h; só no horário
   do time; se a conversa já tinha terminado a IA não manda nada. **Sugestão da 1ª mensagem**: quando a IA passa o lead, o
   vendedor vê uma mensagem pronta (com o nome dele) em cima da caixa de escrever e só clica em Usar.
+- **Segurança** (v3.7): com `SENHAS_EMBARALHADAS=1` as senhas ficam embaralhadas no banco (scrypt); na subida as antigas
+  são convertidas e todo mundo continua entrando com a MESMA senha. O login aceita as duas formas, então desligar o
+  interruptor não tranca ninguém (mas voltar pra v3.6 depois de embaralhar exige devolver as senhas do backup). O webhook confere a assinatura da Meta (`x-hub-signature-256`) quando
+  existe `META_APP_SECRET` (Meta › app › Configurações › Básico › Chave secreta do app): primeiro só confere e anota
+  (`GET /api/oficial/webhook-assinatura`), sem barrar nada; com `META_ASSINATURA_OBRIGATORIA=1` passa a recusar o que não
+  bate. O repasse de Jesuítas pra Toledo leva a mensagem original e a assinatura junto, então confere nas duas.
 - **Cérebro da IA** (Treinar a IA › Cérebro da IA): o cérebro de cada IA (salvo com o treinamento) e o das análises.
   Chaves: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (variável ou
   colada na tela). O OpenRouter dá acesso a DeepSeek, Grok, Qwen, Mistral, Llama etc. com uma chave só.

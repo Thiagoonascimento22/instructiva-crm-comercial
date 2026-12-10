@@ -18,7 +18,7 @@ process.env.TZ = process.env.TZ || "America/Sao_Paulo";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
-app.use(express.json({ limit: "40mb" }));
+app.use(express.json({ limit: "40mb", verify: (req, res, buf) => { if (req.url && req.url.startsWith("/api/oficial/webhook")) req.rawBody = buf; } }));
 app.use(express.urlencoded({ extended: false, limit: "10mb" })); // Twilio manda form-urlencoded (ligação IA)
 
 /* ===== MEDIDOR DE VELOCIDADE (v2.5) =====
@@ -54,7 +54,8 @@ app.use((req, res, next) => {
 // Versão do sistema — pra CONFIRMAR qual código está no ar (abra /api/versao no navegador).
 // Se aqui aparecer a versão nova mas o bug continuar, o problema é outro; se aparecer
 // uma versão antiga (ou 404), o deploy não subiu de verdade.
-const VERSAO_SISTEMA = "v3.6-followup-e-sugestao";
+const VERSAO_SISTEMA = "v3.7-seguranca";
+const SENHAS_EMBARALHADAS = process.env.SENHAS_EMBARALHADAS === "1"; // v3.7: interruptor por unidade
 
 // v3.0: armazém em Postgres (liga por unidade com ARMAZENAMENTO=postgres + DATABASE_URL).
 // Sem a variável, tudo continua nos arquivos, exatamente como antes.
@@ -343,6 +344,11 @@ function loadDB(preCarregado) {
         if (typeof u.ativo !== "boolean") u.ativo = true;
         if (typeof u.podeResponder !== "boolean") u.podeResponder = false;
       });
+      // v3.7: com SENHAS_EMBARALHADAS=1, senha que ainda estava em texto passa a ser guardada embaralhada
+      // (o login aceita as duas formas, então desligar o interruptor depois não tranca ninguém)
+      let embaralhadas = 0;
+      if (SENHAS_EMBARALHADAS) db.users.forEach((u) => { if (u.senha && !String(u.senha).startsWith("scrypt$")) { u.senha = hashSenha(u.senha); embaralhadas++; } });
+      if (embaralhadas) { console.log(`[segurança] ${embaralhadas} senha(s) agora guardadas embaralhadas`); setTimeout(() => { try { saveSoon(); } catch (_) {} }, 8000); }
       // migração: config de módulos (garante todas as chaves)
       const modPadrao = dbVazio().modulos;
       if (!db.modulos || typeof db.modulos !== "object") db.modulos = { ...modPadrao };
@@ -897,15 +903,36 @@ function gerenteOuSuporte(req, res, next) {
   next();
 }
 
+// v3.7: senha guardada embaralhada (scrypt): nem quem abre o banco consegue ler.
+// Interruptor por unidade: SENHAS_EMBARALHADAS=1. Desligado, grava como antes; o login aceita as duas formas sempre.
+function guardarSenha(s) { return SENHAS_EMBARALHADAS ? hashSenha(s) : String(s); }
+function hashSenha(s) {
+  const sal = crypto.randomBytes(16);
+  return "scrypt$" + sal.toString("hex") + "$" + crypto.scryptSync(String(s), sal, 32).toString("hex");
+}
+function confereSenha(guardada, digitada) {
+  if (!guardada || typeof digitada !== "string" || !digitada) return false;
+  const g = String(guardada);
+  if (g.startsWith("scrypt$")) {
+    const [, salHex, hHex] = g.split("$");
+    try {
+      const ref = Buffer.from(hHex || "", "hex"), h = crypto.scryptSync(digitada, Buffer.from(salHex || "", "hex"), 32);
+      return ref.length === h.length && crypto.timingSafeEqual(ref, h);
+    } catch (_) { return false; }
+  }
+  const a = Buffer.from(g), b = Buffer.from(digitada); // senha antiga, ainda em texto (vira embaralhada no próximo login)
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 app.post("/api/login", (req, res) => {
   const { login, senha } = req.body || {};
   const user = db.users.find(
     (u) => (u.login || "").toLowerCase() === String(login || "").toLowerCase()
   );
-  if (!user || user.senha !== senha)
+  if (!user || !confereSenha(user.senha, senha))
     return res.status(401).json({ error: "Login ou senha incorretos" });
   if (!user.ativo)
     return res.status(403).json({ error: "Usuário desativado" });
+  if (SENHAS_EMBARALHADAS && !String(user.senha).startsWith("scrypt$")) user.senha = hashSenha(senha);
   user.token = novoToken();
   saveSoon();
   res.json({ token: user.token, user: semSenha(user) });
@@ -929,7 +956,7 @@ app.put("/api/modulos", auth, donoOnly, (req, res) => {
 app.put("/api/me", auth, (req, res) => {
   const { nome, senha, foto } = req.body || {};
   if (nome && nome.trim()) req.user.nome = nome.trim();
-  if (senha && senha.length >= 3) req.user.senha = senha;
+  if (senha && senha.length >= 3) req.user.senha = guardarSenha(senha);
   if (foto !== undefined) {
     if (!foto) req.user.foto = "";
     else if (typeof foto === "string" && foto.startsWith("data:image/") && foto.length < 400000) req.user.foto = foto;
@@ -970,7 +997,7 @@ app.post("/api/users", auth, gerenteOnly, (req, res) => {
     id,
     nome: nome.trim(),
     login: loginFinal,
-    senha: precisaAcesso ? senha : (senha && senha.length >= 3 ? senha : crypto.randomBytes(8).toString("hex")),
+    senha: guardarSenha(precisaAcesso ? senha : (senha && senha.length >= 3 ? senha : crypto.randomBytes(8).toString("hex"))),
     role: roleFinal,
     ativo: true,
     podeResponder: roleFinal === "vendedor" ? !!req.body.podeResponder : false,
@@ -998,7 +1025,7 @@ app.put("/api/users/:id", auth, gerenteOnly, (req, res) => {
       return res.status(400).json({ error: "Já existe alguém com esse login" });
     u.login = l;
   }
-  if (senha && senha.length >= 3) u.senha = senha;
+  if (senha && senha.length >= 3) u.senha = guardarSenha(senha);
   if (role) u.role = ["gerente", "suporte", "vendedor"].includes(role) ? role : u.role;
   if (meta !== undefined) u.meta = Number(meta) || 0;
   if (ativo !== undefined) u.ativo = !!ativo;
@@ -2690,7 +2717,7 @@ function resetAdminSeNecessario() {
     };
     db.users.push(g);
   }
-  g.senha = "admin123";
+  g.senha = guardarSenha("admin123");
   g.role = "gerente";
   g.ativo = true;
   g.precisaOnboarding = false; // não pede pra trocar de novo
