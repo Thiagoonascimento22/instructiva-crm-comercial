@@ -467,6 +467,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
         Authorization: "Bearer " + tokenDe(numeroCfg),
       },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(45000), // v3.4.6: a Meta travou? não segura a fila mais que 45 s
     });
     let data = null;
     try { data = await r.json(); } catch (_) {}
@@ -3152,12 +3153,35 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
   // ---- processa os pendentes de uma campanha (consome a fila salva no banco) ----
   // Como vai removendo cada contato da lista 'pendentes' conforme envia e salva,
   // se o servidor reiniciar no meio, os que sobraram continuam no banco e dá pra retomar.
+  // v3.4.6: quem está enviando AGORA fica só na memória. Antes ficava no banco (_rodando) e, se o
+  // servidor reiniciasse no meio, a campanha ficava "rodando" pra sempre sem enviar (nem o Retomar funcionava).
+  const filasAtivas = new Set();
+  const filaAtiva = (id) => filasAtivas.has(id);
   async function processarFilaCampanha(campanhaId, numeroCfg) {
+    if (filasAtivas.has(campanhaId)) return; // evita rodar a mesma fila duas vezes ao mesmo tempo
+    filasAtivas.add(campanhaId);
+    try { await enviarFilaCampanha(campanhaId, numeroCfg); }
+    catch (e) {
+      // erro inesperado no meio: pausa (quem falta continua na fila e dá pra retomar)
+      const c = (db.oficial.campanhas || []).find((x) => x.id === campanhaId);
+      console.error("[oficial] campanha parou por erro interno:", c && c.nome, e && e.message);
+      if (c && c.pendentes && c.pendentes.length) { c.status = "parada"; c.motivoPausa = "O envio parou por um erro do sistema (" + ((e && e.message) || e) + "). Quem falta continua na fila: clique em Retomar disparo."; salvar(); }
+    } finally {
+      filasAtivas.delete(campanhaId);
+      const c = (db.oficial.campanhas || []).find((x) => x.id === campanhaId);
+      if (c) c._rodando = false;
+    }
+  }
+  // erros que valem pra conta inteira (não pro contato): não adianta seguir queimando a lista
+  const ERRO_CONTA = /\(#131042\)|payment|\(#190\)|access token|session has expired|\(#131031\)|account has been locked|\(#131048\)|spam rate limit|\(#368\)|temporarily blocked|\(#10\)|\(#200\)|\(#133010\)|\(#131005\)/i;
+  const ERRO_VAZAO = /\(#130429\)|\(#80007\)|\(#4\)|rate limit hit|too many calls/i;
+  const ERRO_REDE = /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|aborted due to timeout|other side closed/i;
+  async function enviarFilaCampanha(campanhaId, numeroCfg) {
     const campanha = (db.oficial.campanhas || []).find((x) => x.id === campanhaId);
     if (!campanha) return;
-    if (campanha._rodando) return; // evita rodar a mesma fila duas vezes ao mesmo tempo
     campanha._rodando = true;
     campanha.status = "rodando";
+    delete campanha.motivoPausa;
     const templateName = campanha.template;
     const idioma = campanha.idioma || "pt_BR";
     // disparo com imagem: sobe a imagem pra Meta UMA vez e usa o mesmo id pra todo mundo.
@@ -3178,7 +3202,9 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
       }
     }
 
+    let tentConta = 0, tentVazao = 0, tentRede = 0; // tentativas no MESMO contato (erro de conta, de vazão ou de rede)
     while (campanha.pendentes && campanha.pendentes.length > 0) {
+      if (campanha.status === "parada") break; // alguém pausou
       const c = campanha.pendentes[0]; // pega o primeiro
       const telefone = normalizaTelefone(c.telefone);
       if (!telefone) {
@@ -3248,17 +3274,40 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
         if (mid) { if (!db.oficial.wamidChat) db.oficial.wamidChat = {}; db.oficial.wamidChat[mid] = chat.id; }
         chat.atualizadoEm = ts;
       } catch (e) {
-        campanha.falhas++;
-        campanha.ultimoErro = (e && e.message) || String(e);
+        const msg = (e && e.message) || String(e);
+        campanha.ultimoErro = msg;
         campanha.ultimoErroEm = Date.now();
-        console.error("Falha disparo p/", telefone, ":", e.message);
+        // v3.4.6: muitas por segundo → espera e tenta o MESMO contato de novo
+        if (ERRO_VAZAO.test(msg) && tentVazao < 6) { tentVazao++; await new Promise((r) => setTimeout(r, 3000 * tentVazao)); continue; }
+        // rede instável → tenta o mesmo contato mais 2 vezes antes de contar como falha
+        if (ERRO_REDE.test(msg) && tentRede < 2) { tentRede++; await new Promise((r) => setTimeout(r, 5000)); continue; }
+        // pagamento, token, conta bloqueada, limite de spam: tenta de novo por uns minutos e, se continuar, PAUSA
+        // sem tirar ninguém da fila (antes cada contato virava "falha" e a lista inteira era queimada)
+        if (ERRO_CONTA.test(msg)) {
+          if (tentConta < 4) { tentConta++; console.error(`[oficial] ${campanha.nome}: erro da conta (${tentConta}/4), tentando de novo em 1 min: ${msg}`); salvar(); await new Promise((r) => setTimeout(r, Number(process.env.CAMP_ESPERA_CONTA_MS) || 60000)); continue; }
+          campanha.status = "parada";
+          campanha.motivoPausa = (/131042|payment/i.test(msg)
+            ? "A Meta recusou por problema de PAGAMENTO (131042) 5 vezes seguidas. "
+            : /131048|spam/i.test(msg) ? "A Meta limitou este número por excesso de envio (131048). "
+            : "A Meta recusou o envio por um problema na conta/número. ")
+            + "Ninguém foi pulado: os " + campanha.pendentes.length + " que faltam continuam na fila. Resolva e clique em Retomar disparo.";
+          console.error(`[oficial] ${campanha.nome}: PAUSADA — ${msg}`);
+          salvar();
+          return;
+        }
+        campanha.falhas++;
+        console.error("Falha disparo p/", telefone, ":", msg);
       }
+      tentConta = 0; tentVazao = 0; tentRede = 0;
+      campanha.ultimoEnvioEm = Date.now();
       campanha.pendentes.shift(); // remove o que acabou de processar (enviado ou falho)
       salvar();
       await new Promise((r) => setTimeout(r, engenharia.ritmoMs(campanha))); // ritmo pra proteger o número (disparo com IA: mais devagar)
     }
+    if (campanha.pendentes && campanha.pendentes.length) { campanha._rodando = false; salvar(); return; } // pausada no meio
     campanha.status = "concluida";
     campanha._rodando = false;
+    campanha.concluidoEm = Date.now();
     delete campanha.pendentes; // limpa a fila vazia
     console.log(`Campanha ${campanha.nome}: ${campanha.enviados} enviados, ${campanha.falhas} falhas — concluída`);
     salvar();
@@ -3328,6 +3377,8 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     if (!numeroCfg) return res.status(400).json({ error: "Número da campanha não encontrado" });
     if (!numeroCfg.ativo) return res.status(400).json({ error: "O número dessa campanha está inativo" });
     const faltam = campanha.pendentes.length;
+    if (filaAtiva(campanha.id)) return res.json({ ok: true, faltam, mensagem: `Já está enviando: faltam ${faltam}` });
+    campanha.status = "rodando"; delete campanha.motivoPausa;
     processarFilaCampanha(campanha.id, numeroCfg); // continua de onde parou
     res.json({ ok: true, faltam, mensagem: `Retomando: ${faltam} envio(s) pendente(s)` });
   });
@@ -5373,7 +5424,19 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
   // pendentes, continua de onde parou sozinho (espera 5s pra tudo carregar).
   // (as AGENDADAS ficam de fora — quem cuida delas é o agendador abaixo)
   setTimeout(() => {
-    const pendentes = (db.oficial.campanhas || []).filter((c) => c.pendentes && c.pendentes.length > 0 && c.status !== "parada" && c.status !== "agendada");
+    // v3.4.6: no boot nada está enviando: limpa a marca velha (era ela que travava a campanha pra sempre)
+    for (const c of db.oficial.campanhas || []) if (c._rodando) c._rodando = false;
+    const agoraBoot = Date.now();
+    const todas = (db.oficial.campanhas || []).filter((c) => c.pendentes && c.pendentes.length > 0 && c.status !== "parada" && c.status !== "agendada");
+    // só retoma sozinho o que estava enviando nas últimas 6 horas; o resto fica pausado (não manda mensagem velha)
+    const pendentes = [];
+    for (const c of todas) {
+      const ativ = Math.max(c.ultimoEnvioEm || 0, c.iniciadoEm || 0, c.criadoEm || 0, c.ultimoErroEm || 0);
+      if (agoraBoot - ativ <= 6 * 3600000) pendentes.push(c);
+      else { c.status = "parada"; c.motivoPausa = "Esse disparo parou no meio quando o sistema reiniciou, há mais de 6 horas. Não retomei sozinho pra não mandar mensagem velha. Se ainda quiser enviar pros " + c.pendentes.length + " que faltam, clique em Retomar disparo."; }
+    }
+    if (todas.length) salvar();
+    if (todas.length > pendentes.length) console.log(`[oficial] ${todas.length - pendentes.length} campanha(s) antiga(s) paradas no meio ficaram PAUSADAS (não retomei mensagem velha)`);
     if (pendentes.length > 0) {
       console.log(`[oficial] Retomando ${pendentes.length} campanha(s) com envios pendentes após reinício...`);
       for (const camp of pendentes) {

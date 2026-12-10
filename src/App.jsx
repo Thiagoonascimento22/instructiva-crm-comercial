@@ -3105,7 +3105,13 @@ function ModalMetricas({ camp, isGer = true, onClose, onRetomar, onRedisparar, o
             </div>
           ) : (
             <>
-              {(camp.falhas > 0 || (camp.status === "parada" && camp.pendentes > 0)) && camp.ultimoErro && (
+              {camp.status === "parada" && camp.pendentes > 0 && camp.motivoPausa && (
+                <div style={{ marginBottom: 14, fontSize: 13, lineHeight: 1.5, color: "#92400e", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 10, padding: "12px 14px" }}>
+                  <div style={{ fontWeight: 700, marginBottom: 4 }}>⏸ O disparo pausou</div>
+                  {camp.motivoPausa}
+                </div>
+              )}
+              {(camp.falhas > 0 || (camp.status === "parada" && camp.pendentes > 0 && !camp.motivoPausa)) && camp.ultimoErro && (
                 <div style={{ marginBottom: 14, fontSize: 13, lineHeight: 1.5, color: "#b91c1c", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "12px 14px" }}>
                   <div style={{ fontWeight: 700, marginBottom: 4 }}>{camp.falhas > 0 ? `⚠️ Por que ${camp.falhas} falhou` : "⏸ O disparo pausou"}</div>
                   {explicaErroMeta(camp.ultimoErro)}

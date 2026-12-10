@@ -53,6 +53,10 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
   contando só dentro do horário (padrão: seg a sex, 08:00–12:00 e 13:30–18:00); se não responder, vai pro próximo da vez.
   Lead que chega fora do horário, ou prazo que bate no almoço/fim do dia, fica com o vendedor que recebeu. A IA agora
   também fala com quem já é aluno (só fica de fora quem pediu pra sair). Os valores antigos ficam em `backupRegrasV345`.
+- **Disparo não trava** (v3.4.6): se o servidor reiniciar no meio, a campanha continua sozinha de onde parou (antes
+  ficava "rodando" pra sempre). Disparos parados há mais de 6 h ficam "Pausada" (não manda mensagem velha). Erro de
+  pagamento/conta da Meta tenta de novo 4x (1 min) e depois pausa SEM tirar ninguém da fila; falta de rede e "vá mais
+  devagar" (130429) tentam o mesmo contato de novo. Tempo máximo de espera da Meta: 45 s.
 - **Cérebro da IA** (Treinar a IA › Cérebro da IA): o cérebro de cada IA (salvo com o treinamento) e o das análises.
   Chaves: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (variável ou
   colada na tela). O OpenRouter dá acesso a DeepSeek, Grok, Qwen, Mistral, Llama etc. com uma chave só.
