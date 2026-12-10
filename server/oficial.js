@@ -4584,8 +4584,34 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
       return res.status(403).json({ error: "Você só pode transferir conversas suas" });
     }
     const vendedorId = String((req.body && req.body.vendedorId) || "");
+    // v3.5: transferir pra alguém da OUTRA unidade (pela ponte): a conversa vai pro CRM de lá, mesmo número
+    if (vendedorId.startsWith("ponte:")) {
+      if (req.user.role !== "gerente") return res.status(403).json({ error: "Só o gerente transfere pra outra unidade" });
+      if (!ponte || !ponte.ativa()) return res.status(400).json({ error: "A ponte com a outra unidade está desligada" });
+      if (chat.canal !== "oficial") return res.status(400).json({ error: "Só conversas do WhatsApp oficial vão pra outra unidade" });
+      const anteriorP = chat.vendedorId;
+      const ehIA = chat.eng && ESTADOS_IA.has(chat.eng.estado);
+      ponte.transferir(chat, vendedorId, req.user).then((v) => {
+        if (anteriorP && ponte.ehRemoto(anteriorP) && anteriorP !== vendedorId) ponte.retirar(chat, anteriorP, v.nome + " · " + v.unidade);
+        const de2 = chat.vendedorNome || "ninguém";
+        chat.vendedorId = v.id; chat.vendedorNome = v.nome + " · " + v.unidade; chat.atribuidoEm = Date.now();
+        if (chat.eng) {
+          if (ehIA) { chat.eng.estado = "com_vendedor"; chat.eng.passadoEm = chat.eng.passadoEm || Date.now(); }
+          chat.eng.vendedorId = v.id; chat.eng.prazoEm = null; // transferência manual: sem prazo
+        }
+        if (chat.ponte) { chat.ponte.ativo = false; chat.ponte.retiradoEm = Date.now(); } // conversa que tinha vindo pela ponte volta pra lá
+        if (!Array.isArray(chat.notas)) chat.notas = [];
+        chat.notas.push({ tipo: "transferencia", texto: `${req.user.nome} transferiu de ${de2} para ${v.nome} (${v.unidade})`, ts: Date.now(), por: req.user.nome });
+        salvar();
+        res.json({ ok: true, vendedorId: v.id, vendedorNome: chat.vendedorNome });
+      }).catch((e) => res.status(502).json({ error: e.message }));
+      return;
+    }
     const v = db.users.find((u) => u.id === vendedorId && u.role === "vendedor");
     if (!v) return res.status(400).json({ error: "Vendedor inválido" });
+    // estava com alguém da outra unidade: sai da caixa de lá
+    if (ponte && ponte.ehRemoto(chat.vendedorId)) ponte.retirar(chat, chat.vendedorId, v.nome);
+    // conversa que veio pela ponte e foi passada pra alguém daqui: continua daqui (sem mudar nada lá)
 
     const de = chat.vendedorNome || (chat.vendedorId ? "" : "ninguém");
     chat.vendedorId = v.id;

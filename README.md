@@ -66,6 +66,9 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
 - **Painel de distribuição ao vivo** (v3.5, Métricas da IA e "Quem recebe os leads da IA"): quem recebe (liga/desliga
   e leads por rodada, das duas unidades, valendo na hora), quem é a vez, quem está esperando resposta com o tempo que
   falta, atendidos, perdidos no prazo, em aberto, e o que acabou de acontecer. As regras salvam sozinhas.
+- **Transferir entre cidades** (v3.5.1): no botão Transferir da conversa, o gerente vê os vendedores de Toledo e de
+  Jesuítas. Pra alguém da outra cidade, a conversa vai pro CRM de lá (pela ponte) e a pessoa responde pelo MESMO número;
+  dá pra devolver depois. Funciona nos dois sentidos (número de Toledo ou de Jesuítas).
 - **Cérebro da IA** (Treinar a IA › Cérebro da IA): o cérebro de cada IA (salvo com o treinamento) e o das análises.
   Chaves: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (variável ou
   colada na tela). O OpenRouter dá acesso a DeepSeek, Grok, Qwen, Mistral, Llama etc. com uma chave só.

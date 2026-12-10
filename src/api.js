@@ -146,6 +146,7 @@ export const api = {
   vdLimparMes: (mes) => req("POST", "/api/vendas/limpar-mes", { mes }),
   ofCriarTemplate: (id, dados) => req("POST", "/api/oficial/numeros/" + id + "/templates", dados),
   ofVendedoresLista: () => req("GET", "/api/oficial/vendedores-lista"),
+  ofTransferirOutraUnidade: () => req("GET", "/api/ponte/transferir-lista"),
   ofLimparChats: (modo) => req("POST", "/api/oficial/chats/limpar", { modo }),
   ofVendedores: () => req("GET", "/api/oficial/vendedores"),
   ofEditarVendedor: (id, dados) => req("PUT", "/api/oficial/vendedores/" + id, dados),

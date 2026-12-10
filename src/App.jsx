@@ -11178,6 +11178,7 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
   const [campanhas, setCampanhas] = useState([]);
   const [campanhaFiltro, setCampanhaFiltro] = useState("todas");
   const [showTransfer, setShowTransfer] = useState(false);
+  const [outraUnidade, setOutraUnidade] = useState(null); // v3.5: vendedores da outra cidade (pela ponte)
   const [pedindoSuporte, setPedindoSuporte] = useState(false);
   const [cadPipeline, setCadPipeline] = useState(false);
   const [ficha, setFicha] = useState(null); // v2.1: ficha do lead aberta ao lado da conversa ("info" | "obs")
@@ -11227,6 +11228,7 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
   useEffect(() => {
     // todos (gerente e vendedor) podem ver a lista pra transferir
     api.ofVendedoresLista().then(setVendedores).catch(() => {});
+    if (isGer) api.ofTransferirOutraUnidade().then((r) => setOutraUnidade(r && r.ativa ? r : null)).catch(() => setOutraUnidade(null));
     // campanhas pro filtro (o gerente vê todas; o vendedor, as dele)
     api.ofCampanhas().then((cs) => setCampanhas(cs || [])).catch(() => {});
   }, [buscaDeb, campanhaFiltro]);
@@ -11980,6 +11982,7 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
               {showTransfer && (
                 <div className="of-transfer-pop">
                   <div className="of-transfer-tit">Transferir conversa para:</div>
+                  {outraUnidade && <div className="of-transfer-cidade">{outraUnidade.unidade === "Jesuítas" ? "Toledo" : "Jesuítas"}</div>}
                   {vendedores.length === 0 ? (
                     <div className="panel-sub">Nenhum vendedor disponível.</div>
                   ) : vendedores.map((v) => (
@@ -11990,6 +11993,20 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
                       {v.oficialAtivo && v.id !== conversa.vendedorId && <span className="of-transfer-on">● ativo</span>}
                     </button>
                   ))}
+                  {outraUnidade && conversa.canal !== "instagram" && (
+                    <>
+                      <div className="of-transfer-cidade">{outraUnidade.unidade}{!outraUnidade.ok && <em> · sem conexão agora</em>}</div>
+                      {!outraUnidade.vendedores.length ? <div className="panel-sub">Ninguém disponível em {outraUnidade.unidade}.</div>
+                        : outraUnidade.vendedores.map((v) => (
+                          <button key={v.id} className="of-transfer-item" onClick={() => { if (confirm(`Transferir para ${v.nome} (${outraUnidade.unidade})?\n\nA conversa vai pro CRM de ${outraUnidade.unidade} e ${v.nome.split(" ")[0]} responde de lá, pelo mesmo número.`)) transferir(v.id); }} disabled={v.id === conversa.vendedorId || !outraUnidade.ok}>
+                            <span className="of-transfer-av">{iniciais(v.nome)}</span>
+                            {v.nome}
+                            {v.id === conversa.vendedorId && <span className="of-transfer-atual">atual</span>}
+                            {v.oficialAtivo && v.id !== conversa.vendedorId && <span className="of-transfer-on">● ativo</span>}
+                          </button>
+                        ))}
+                    </>
+                  )}
                 </div>
               )}
             </div>

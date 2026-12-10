@@ -76,6 +76,7 @@ export function instalarPonte(ctx) {
   function numeroPonte(n) {
     if (!db.oficial.numeros) db.oficial.numeros = [];
     let num = db.oficial.numeros.find((x) => x.phoneNumberId === n.phoneNumberId);
+    if (num && !num.ponte) return num; // é um número DESTA unidade: usa ele mesmo, sem virar ponte
     if (!num) {
       num = { id: "num_ponte_" + String(n.phoneNumberId).slice(-8), apelido: (n.apelido || "IA") + " · ponte " + nomeOutra, numero: n.numero || "",
         phoneNumberId: n.phoneNumberId, wabaId: n.wabaId || "", ativo: true, vendedorId: null, ponte: nomeOutra, criadoEm: Date.now() };
@@ -94,6 +95,7 @@ export function instalarPonte(ctx) {
       if (!u) return res.status(404).json({ error: "Vendedor não existe aqui" });
       if (!b.numero || !b.numero.phoneNumberId || !b.telefone) return res.status(400).json({ error: "faltou número ou telefone" });
       const num = numeroPonte(b.numero);
+      const numeroProprio = !num.ponte; // a conversa está voltando pra unidade dona do número
       let chat = acharChatTolerante(num.id, b.telefone) || acharOuCriarChat(num.id, String(b.telefone), b.nome || b.telefone);
       if (b.nome && b.nome !== b.telefone) chat.nome = b.nome;
       // histórico: o que veio de Toledo (só texto; foto/áudio ficam guardados lá)
@@ -111,18 +113,31 @@ export function instalarPonte(ctx) {
         try { for (const a of eng().cfg().avisos || []) if (a.chatId === chat.id && a.tipo === "lead" && !a.lido) a.lido = true; } catch (_) {}
         try { eng().novoAviso(antes, "perdeu", chat, "O prazo de resposta passou e o lead foi para " + u.nome); } catch (_) {}
       }
-      chat.ponte = { ativo: true, de: nomeOutra, chave: String(b.chave || ""), em: agora };
+      chat.ponte = numeroProprio ? null : { ativo: true, de: nomeOutra, chave: String(b.chave || ""), em: agora };
+      if (numeroProprio) delete chat.ponte;
       chat.vendedorId = u.id; chat.vendedorNome = u.nome; chat.atribuidoEm = agora;
       chat.respondeu = true; chat.origemDisparo = true; chat.encerrado = false; chat.iaPausada = true;
       chat.naoLidas = Math.max(1, chat.naoLidas || 0); chat.atualizadoEm = agora;
       if (b.campanha) chat.campanha = String(b.campanha).slice(0, 120);
-      chat.eng = { estado: "com_vendedor", ponte: true, vendedorId: u.id, passadoEm: agora, prazoEm: Number(b.prazoEm) || null,
-        nota: b.nota || null, qualificacao: b.qualificacao || {}, campos: b.campos || {}, temperatura: b.temperatura || null,
-        tentativas: [{ vendedorId: u.id, nome: u.nome, em: agora, expiraEm: Number(b.prazoEm) || null, origem: "ponte" }], atividades: [], notaNoLead: false };
+      const tent = { vendedorId: u.id, nome: u.nome, em: agora, expiraEm: Number(b.prazoEm) || null, origem: b.por ? "transferencia" : "ponte" };
+      if (numeroProprio && chat.eng) {
+        // a conversa é desta unidade e está voltando: mantém o histórico da IA e só troca o dono
+        const e = chat.eng;
+        e.estado = "com_vendedor"; e.vendedorId = u.id; e.prazoEm = Number(b.prazoEm) || null; e.primeiraRespostaVendedorEm = null;
+        if (!Array.isArray(e.tentativas)) e.tentativas = [];
+        e.tentativas.push(tent);
+      } else if (numeroProprio) {
+        chat.eng = { estado: "com_vendedor", vendedorId: u.id, passadoEm: agora, prazoEm: Number(b.prazoEm) || null, nota: b.nota || null, tentativas: [tent], atividades: [] };
+      } else {
+        chat.eng = { estado: "com_vendedor", ponte: true, vendedorId: u.id, passadoEm: agora, prazoEm: Number(b.prazoEm) || null,
+          nota: b.nota || null, qualificacao: b.qualificacao || {}, campos: b.campos || {}, temperatura: b.temperatura || null,
+          tentativas: [tent], atividades: [], notaNoLead: false };
+      }
       if (!Array.isArray(chat.notas)) chat.notas = [];
-      chat.notas.push({ tipo: "ia_handoff", texto: `A IA de ${nomeOutra} passou essa conversa pra ${u.nome}` + (b.nota && b.nota.resumo ? " · " + String(b.nota.resumo).slice(0, 300) : ""), ts: agora, por: "IA" });
+      const quem = b.por ? b.por + " (" + nomeOutra + ") transferiu" : "A IA de " + nomeOutra + " passou";
+      chat.notas.push({ tipo: b.por ? "transferencia" : "ia_handoff", texto: `${quem} essa conversa pra ${u.nome}` + (b.nota && b.nota.resumo ? " · " + String(b.nota.resumo).slice(0, 300) : ""), ts: agora, por: b.por || "IA" });
       const E = eng();
-      try { E.registrarAtividade(chat, { tipo: "distribuido", autor: "ia", descricao: `A IA de ${nomeOutra} passou pra ${u.nome}`, dados: { vendedor_id: u.id } }); } catch (_) {}
+      try { E.registrarAtividade(chat, { tipo: "distribuido", autor: b.por ? "humano" : "ia", descricao: `${quem} pra ${u.nome}`, dados: { vendedor_id: u.id } }); } catch (_) {}
       try { E.leadNoPipeline(chat, u, null); } catch (e) { log("lead no pipeline:", e.message); }
       try { E.avisarVendedor(chat); } catch (e) { log("aviso:", e.message); }
       salvar();
@@ -198,7 +213,7 @@ export function instalarPonte(ctx) {
       return { role: m.role, content: t, ts: m.ts, wamid: m.wamid, template: m.template, ia: m.ia };
     });
   }
-  async function enviarLead(chat, v, origem) {
+  async function enviarLead(chat, v, origem, por) {
     const n = acharNumero(chat.numeroOficialId);
     if (!n || !n.phoneNumberId) throw new Error("número da conversa não encontrado");
     st.recentes[v.id] = (st.recentes[v.id] || 0) + 1;
@@ -208,7 +223,7 @@ export function instalarPonte(ctx) {
       numero: { phoneNumberId: n.phoneNumberId, wabaId: n.wabaId, numero: n.numero, apelido: n.apelido },
       vendedorId: v.idRemoto, origem, prazoEm: e.prazoEm || null, nota: e.nota || null,
       qualificacao: e.qualificacao || {}, campos: e.campos || {}, temperatura: e.temperatura || null,
-      campanha: chat.campanha || "", mensagens: mensagensParaPonte(chat),
+      campanha: chat.campanha || "", mensagens: mensagensParaPonte(chat), por: por || undefined,
     };
     await comTentativas(() => chamar("/api/ponte/receber", corpo, 10000), 3, 3000);
     st.enviados++;
@@ -220,6 +235,19 @@ export function instalarPonte(ctx) {
     const corpo = { telefone: chat.numero, phoneNumberId: n.phoneNumberId, vendedorId: String(idAnterior).slice(PREFIXO.length), para: novoNome };
     comTentativas(() => chamar("/api/ponte/retirar", corpo), 3, 4000).then(() => { st.retirados++; }).catch((e) => log("não consegui tirar da caixa de lá:", e.message));
   }
+  // transferência manual (botão Transferir) pra alguém da outra unidade
+  const vendedoresRemotos = () => (fresco() ? st.remotos.filter((v) => !v.gerente) : []);
+  async function transferir(chat, idRemoto, user) {
+    if (!fresco()) throw new Error("Sem conexão com " + nomeOutra + " agora. Tente de novo em instantes.");
+    const v = st.remotos.find((x) => x.id === idRemoto);
+    if (!v) throw new Error("Essa pessoa não está mais disponível em " + nomeOutra);
+    await enviarLead(chat, v, "transferencia", user && user.nome);
+    return v;
+  }
+  app.get("/api/ponte/transferir-lista", auth, gerenteOnly, (req, res) => {
+    res.json({ ativa: ativa(), ok: fresco(), unidade: nomeOutra, vendedores: vendedoresRemotos().map((v) => ({ id: v.id, nome: v.nome, oficialAtivo: v.oficialAtivo, unidade: v.unidade })) });
+  });
+
   // a outra unidade avisa: o vendedor de lá respondeu
   app.post("/api/ponte/evento", soPonte, (req, res) => {
     const b = req.body || {};
@@ -254,5 +282,5 @@ export function instalarPonte(ctx) {
   });
 
   if (ativa()) log(`LIGADA nesta unidade (${UNIDADE || "?"}) ⇄ ${nomeOutra}`);
-  return { ativa, ehRemoto, remotosElegiveis, abertosRemoto, enviarLead, retirar, noEnvioVendedor, filtroEntrada, sincronizar, nomeOutra };
+  return { ativa, ehRemoto, remotosElegiveis, abertosRemoto, enviarLead, retirar, noEnvioVendedor, filtroEntrada, sincronizar, nomeOutra, transferir };
 }

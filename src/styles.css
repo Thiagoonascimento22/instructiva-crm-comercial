@@ -4589,3 +4589,9 @@ select.input:disabled, .input:disabled { color: var(--muted); opacity: 1; -webki
 .dispm-ia-info { display: block; margin-top: 8px; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
 .dispm-ia-info b { color: var(--text, inherit); font-weight: 650; }
 .dispm-ia-aviso { margin-top: 10px; padding: 12px 14px; border-radius: 12px; font-size: 13px; line-height: 1.5; border: 1px solid rgba(217, 119, 6, 0.35); background: rgba(217, 119, 6, 0.08); color: var(--text, inherit); }
+
+/* v3.5: transferir pra qualquer cidade (Toledo e Jesuítas) */
+.of-transfer-pop { max-height: min(70vh, 520px); overflow-y: auto; }
+.of-transfer-cidade { font-size: 10.5px; font-weight: 750; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); padding: 8px 4px 4px; border-top: 1px solid var(--line); margin-top: 4px; }
+.of-transfer-tit + .of-transfer-cidade { border-top: 0; margin-top: 0; padding-top: 0; }
+.of-transfer-cidade em { font-style: normal; font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--late-ink, #b91c1c); }
