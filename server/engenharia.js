@@ -885,7 +885,9 @@ export function instalarEngenharia(ctx) {
       if (Date.now() - ult < 600000) return;
       _ultimoAlerta.set(k, Date.now());
     }
-    for (const g of (db.users || []).filter((u) => u.role === "gerente" && u.ativo)) {
+    // v3.5.11: gerente que também vende (está no rodízio) só recebe o que é dele, a não ser que marque "recebe os alertas da equipe"
+    const recebeAlertas = (u) => (u.alertasEquipe !== undefined ? u.alertasEquipe !== false : !u.oficialAtivo);
+    for (const g of (db.users || []).filter((u) => u.role === "gerente" && u.ativo && recebeAlertas(u))) {
       novoAviso(g.id, "alerta", chat, texto);
       if (g.telefoneAviso && cfg().aviso.avisarGerente !== false) avisarPorWhats(g, chat, texto).catch(() => {});
     }

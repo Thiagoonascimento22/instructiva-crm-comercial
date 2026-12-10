@@ -54,7 +54,7 @@ app.use((req, res, next) => {
 // Versão do sistema — pra CONFIRMAR qual código está no ar (abra /api/versao no navegador).
 // Se aqui aparecer a versão nova mas o bug continuar, o problema é outro; se aparecer
 // uma versão antiga (ou 404), o deploy não subiu de verdade.
-const VERSAO_SISTEMA = "v3.5.10-ia-nao-insiste";
+const VERSAO_SISTEMA = "v3.5.11-alertas-so-do-gerente-certo";
 
 // v3.0: armazém em Postgres (liga por unidade com ARMAZENAMENTO=postgres + DATABASE_URL).
 // Sem a variável, tudo continua nos arquivos, exatamente como antes.
@@ -1003,6 +1003,8 @@ app.put("/api/users/:id", auth, gerenteOnly, (req, res) => {
   if (meta !== undefined) u.meta = Number(meta) || 0;
   if (ativo !== undefined) u.ativo = !!ativo;
   if (podeResponder !== undefined) u.podeResponder = !!podeResponder;
+  // v3.5.11: gerente escolhe se recebe os alertas da IA de toda a equipe (sem marcar: quem está no rodízio não recebe)
+  if (req.body && req.body.alertasEquipe !== undefined) u.alertasEquipe = !!req.body.alertasEquipe;
   // líder de equipe: lista de vendedores que este usuário pode ver/gerenciar
   if (req.body && req.body.lideradosIds !== undefined) {
     const arr = Array.isArray(req.body.lideradosIds) ? req.body.lideradosIds : [];

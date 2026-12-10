@@ -1218,6 +1218,7 @@ function UserForm({ user, todosUsuarios, onClose, onSaved }) {
     role: user?.role || "vendedor", ativo: user ? user.ativo : true,
     podeResponder: user?.podeResponder || false,
     lideradosIds: Array.isArray(user?.lideradosIds) ? user.lideradosIds : [],
+    alertasEquipe: user ? (user.alertasEquipe !== undefined ? user.alertasEquipe !== false : !user.oficialAtivo) : true,
   });
   // outros vendedores (que não o próprio) pra escolher quem ele lidera
   const outrosVend = (todosUsuarios || []).filter((u) => u.role === "vendedor" && (!user || u.id !== user.id));
@@ -1240,6 +1241,7 @@ function UserForm({ user, todosUsuarios, onClose, onSaved }) {
         onSaved(u, true);
       } else {
         const dados = { nome: f.nome, role: f.role, ativo: f.ativo };
+        if (f.role === "gerente") dados.alertasEquipe = f.alertasEquipe;
         if (f.login.trim() && f.login.trim() !== (user.login || "")) dados.login = f.login.trim();
         if (f.senha) dados.senha = f.senha;
         if (f.role === "vendedor") { dados.podeResponder = f.podeResponder; dados.lideradosIds = f.lideradosIds; }
@@ -1277,6 +1279,12 @@ function UserForm({ user, todosUsuarios, onClose, onSaved }) {
             <label>{novo ? (precisaAcesso ? "Senha" : "Senha de acesso") : "Nova senha (vazio = manter)"}</label>
             <input className="input" type="password" value={f.senha} onChange={(e) => set("senha", e.target.value)} placeholder="mínimo 3 caracteres" />
           </div>
+          {f.role === "gerente" && !novo && (
+            <label style={{ display: "flex", alignItems: "flex-start", gap: 9, fontSize: 14, cursor: "pointer", padding: "4px 0" }}>
+              <input type="checkbox" checked={f.alertasEquipe} onChange={(e) => set("alertasEquipe", e.target.checked)} style={{ width: 17, height: 17, marginTop: 2, flexShrink: 0 }} />
+              <span>Recebe os alertas da IA de toda a equipe <span style={{ color: "var(--faint)", fontWeight: 400 }}>— lead sem atendimento, IA sem saldo, IA que não respondeu. Desmarque pra quem também vende e só quer os avisos dos próprios leads.</span></span>
+            </label>
+          )}
           {f.role === "vendedor" && (
             <label style={{ display: "flex", alignItems: "flex-start", gap: 9, fontSize: 14, cursor: "pointer", padding: "4px 0" }}>
               <input type="checkbox" checked={f.podeResponder} onChange={(e) => set("podeResponder", e.target.checked)} style={{ width: 17, height: 17, marginTop: 2, flexShrink: 0 }} />
