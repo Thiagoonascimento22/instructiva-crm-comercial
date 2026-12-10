@@ -82,6 +82,9 @@ const RE_SAIR = /^\s*(sair|parar|pare|stop|cancelar|descadastrar|remover|me tira
 export function instalarEngenharia(ctx) {
   const { app, db, salvar, auth, gerenteOnly, acharNumero, enviarTextoOficial, enviarTemplate, mostrarDigitando, vendedoresElegiveis, pesoDe, normalizaTelefone, etapasCRM, garantirCRM, obterVendas } = ctx;
   const kb = () => (ctx.kb && ctx.kb()) || { buscar: async () => [], registrarLacuna: () => {}, produtos: () => [] };
+  // v3.5: ponte com a outra unidade (vendedores de lá entram no rodízio da IA)
+  const ponte = () => (ctx.ponte && ctx.ponte()) || null;
+  const elegiveis = () => { const p = ponte(); return [...vendedoresElegiveis(), ...(p ? p.remotosElegiveis() : [])]; };
 
   /* ---------------- configuração ---------------- */
   function cfg() {
@@ -210,6 +213,8 @@ export function instalarEngenharia(ctx) {
 
   /* ---------------- quem recebe (rodízio com peso + horário + limite) ---------------- */
   function abertosDe(uid) {
+    const p = ponte();
+    if (p && p.ehRemoto(uid)) return p.abertosRemoto(uid);
     let n = 0;
     for (const c of Object.values(db.waChats || {})) if (c && c.eng && c.eng.estado === "com_vendedor" && c.vendedorId === uid && !c.encerrado && !c.eng.vendaEm) n++;
     return n;
@@ -227,13 +232,13 @@ export function instalarEngenharia(ctx) {
   function vendedorParaPassar(chat, excluir = []) {
     const dono = donoConhecido(chat);
     if (dono && !excluir.includes(dono)) {
-      const v = vendedoresElegiveis().find((x) => x.id === dono);
+      const v = elegiveis().find((x) => x.id === dono);
       if (v && abertosDe(v.id) < (Number(cfg().limiteAbertos) || 9999)) return v;
     }
     return escolherVendedor(excluir);
   }
   function escolherVendedor(excluir = []) {
-    const todos = vendedoresElegiveis();
+    const todos = elegiveis();
     if (!todos.length) return null;
     const c = cfg();
     const chave = todos.map((v) => v.id + ":" + pesoDe(v)).sort().join("|");
@@ -699,18 +704,40 @@ export function instalarEngenharia(ctx) {
   function atribuir(chat, v, origem) {
     const e = chat.eng, agora = Date.now();
     const anterior = chat.vendedorId;
-    chat.vendedorId = v.id; chat.vendedorNome = v.nome; chat.atribuidoEm = agora; chat.encerrado = false;
+    const nomeV = v.remoto ? v.nome + " · " + v.unidade : v.nome;
+    chat.vendedorId = v.id; chat.vendedorNome = nomeV; chat.atribuidoEm = agora; chat.encerrado = false;
     chat.respondeu = true; chat.naoLidas = Math.max(1, chat.naoLidas || 0); chat.atualizadoEm = agora;
     v.oficialLeadsRecebidos = (v.oficialLeadsRecebidos || 0) + 1;
     e.estado = "com_vendedor"; e.vendedorId = v.id; e.passadoEm = e.passadoEm || agora;
     if (!Array.isArray(e.tentativas)) e.tentativas = [];
     const expira = prazoDoVendedor(agora);
-    e.tentativas.push({ vendedorId: v.id, nome: v.nome, em: agora, expiraEm: expira, origem, ficaComEle: !expira });
+    e.tentativas.push({ vendedorId: v.id, nome: nomeV, em: agora, expiraEm: expira, origem, ficaComEle: !expira, unidade: v.remoto ? v.unidade : undefined });
     e.prazoEm = expira; e.primeiraRespostaVendedorEm = null;
-    registrarAtividade(chat, { tipo: "distribuido", autor: origem === "ia" ? "ia" : "sistema", descricao: (origem === "redistribuido" ? "Prazo estourado: passado para " : origem === "fila" ? "Saiu da fila e foi para " : "Passado para ") + v.nome + (expira ? "" : " (fora do horário do prazo: fica com ele)"), dados: { vendedor_id: v.id, anterior_id: anterior || null, resumo: e.nota ? e.nota.resumo : "" } });
+    registrarAtividade(chat, { tipo: "distribuido", autor: origem === "ia" ? "ia" : "sistema", descricao: (origem === "redistribuido" ? "Prazo estourado: passado para " : origem === "fila" ? "Saiu da fila e foi para " : "Passado para ") + nomeV + (expira ? "" : " (fora do horário do prazo: fica com ele)"), dados: { vendedor_id: v.id, anterior_id: anterior || null, resumo: e.nota ? e.nota.resumo : "" } });
     if (!Array.isArray(chat.notas)) chat.notas = [];
-    chat.notas.push({ tipo: "ia_handoff", texto: (origem === "redistribuido" ? "Prazo estourado: passado para " : origem === "fila" ? "Saiu da fila e foi para " : "IA passou para ") + v.nome, ts: agora, por: cfg().nomeIA || "IA" });
+    chat.notas.push({ tipo: "ia_handoff", texto: (origem === "redistribuido" ? "Prazo estourado: passado para " : origem === "fila" ? "Saiu da fila e foi para " : "IA passou para ") + nomeV, ts: agora, por: cfg().nomeIA || "IA" });
+    // v3.5: vendedor da outra unidade → a conversa vai pro CRM de lá (o card do Pipeline nasce lá também)
+    const p = ponte();
+    if (p && anterior && p.ehRemoto(anterior) && anterior !== v.id) p.retirar(chat, anterior, nomeV);
+    if (v.remoto && p) {
+      p.enviarLead(chat, v, origem).catch((err) => ponteFalhou(chat, v, err));
+      return;
+    }
     leadNoPipeline(chat, v, anterior);
+  }
+  // não deu pra entregar na outra unidade: passa pra alguém daqui (nunca deixa o lead parado)
+  function ponteFalhou(chat, v, err) {
+    console.error("[ponte] não entreguei", chat.numero, "pra", v.nome, "—", err && err.message);
+    const e = chat.eng;
+    if (!e || chat.vendedorId !== v.id || e.primeiraRespostaVendedorEm) return;
+    const t = (e.tentativas || [])[e.tentativas.length - 1];
+    if (t) t.falhouPonte = true;
+    const excl = elegiveis().filter((x) => x.remoto).map((x) => x.id);
+    const v2 = escolherVendedor(excl);
+    if (v2) { atribuir(chat, v2, "ponte_falhou"); avisarVendedor(chat); }
+    else { e.estado = "fila"; e.filaMotivo = "ninguém livre"; e.filaEm = Date.now(); chat.vendedorId = null; chat.vendedorNome = ""; }
+    avisarGerentes(chat, "Não consegui entregar o lead pra " + v.nome + " (" + v.unidade + "): " + ((err && err.message) || "sem resposta") + (v2 ? ". Foi pra " + v2.nome : ""));
+    salvar();
   }
   function etapaEntrada() {
     const ets = etapasCRM() || [];
@@ -787,6 +814,7 @@ export function instalarEngenharia(ctx) {
   function aoVendedorEnviar(chat, user) {
     const e = chat && chat.eng;
     if (!e) return;
+    if (chat.ponte && chat.ponte.ativo) { const p = ponte(); if (p) p.noEnvioVendedor(chat, user); }
     if (ESTADOS_IA.has(e.estado) && user) {
       // uma pessoa escreveu numa conversa da IA: ela assume e a IA para
       const agora = Date.now();
@@ -818,7 +846,7 @@ export function instalarEngenharia(ctx) {
     const fila = [];
     for (const chat of Object.values(db.waChats)) {
       const e = chat && chat.eng;
-      if (!e) continue;
+      if (!e || e.ponte) continue; // v3.5: conversa que veio pela ponte: quem cuida do prazo é a unidade da IA
       if (e.estado === "com_vendedor" && e.prazoEm && !e.primeiraRespostaVendedorEm && agora > e.prazoEm && !dentroHorario(agora)) {
         // o horário acabou (meio-dia / 18h) com o prazo correndo: o lead fica com o vendedor
         e.prazoEm = null; e.ficouComVendedorEm = agora;
@@ -915,6 +943,69 @@ export function instalarEngenharia(ctx) {
     res.json(cfgPublica());
   });
   // telefone pessoal de cada vendedor (aviso no WhatsApp) + quem está recebendo
+  /* ---------------- v3.5: painel de distribuição (ao vivo) ---------------- */
+  // quem é o próximo da vez no rodízio (só olha, não gasta a vez)
+  function proximoDaVez() {
+    const todos = elegiveis();
+    if (!todos.length) return null;
+    const c = cfg();
+    const chave = todos.map((v) => v.id + ":" + pesoDe(v)).sort().join("|");
+    const cred = { ...((c.rodada && c.rodada.chave === chave && c.rodada.credito) || {}) };
+    const livres = todos.filter((v) => abertosDe(v.id) < (Number(c.limiteAbertos) || 9999));
+    if (!livres.length) return null;
+    for (const v of livres) cred[v.id] = (cred[v.id] || 0) + pesoDe(v);
+    let esc = null;
+    for (const v of livres) if (!esc || (cred[v.id] || 0) > (cred[esc.id] || 0)) esc = v;
+    return esc ? { id: esc.id, nome: esc.nome, unidade: esc.unidade || null } : null;
+  }
+  app.get("/api/eng/distribuicao", auth, gerenteOnly, (req, res) => {
+    const c = cfg();
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    const hoje = d0.getTime();
+    const vend = {};
+    const V = (id, nome) => vend[id] || (vend[id] = { id, nome: nome || "", recebidos: 0, atendidos: 0, perdidos: 0, somaResp: 0, nResp: 0, aguardando: [], semPrazo: 0 });
+    const feed = [];
+    const r = { conversando: 0, fila: 0, aguardando: 0, passados: 0, atendidos: 0, redistribuidos: 0, foraHorario: 0, somaResp: 0, nResp: 0 };
+    for (const chat of Object.values(db.waChats || {})) {
+      const e = chat && chat.eng;
+      if (!e || e.ponte) continue;
+      const lead = chat.nome && chat.nome !== chat.numero ? chat.nome : chat.numero;
+      if (e.estado === "qualificando") r.conversando++;
+      if (e.estado === "fila") r.fila++;
+      if (e.estado === "com_vendedor" && !e.primeiraRespostaVendedorEm && chat.vendedorId && !chat.encerrado && (e.prazoEm || (chat.atribuidoEm || e.passadoEm || 0) >= hoje)) {
+        const s = V(chat.vendedorId, chat.vendedorNome);
+        if (e.prazoEm) { r.aguardando++; s.aguardando.push({ chatId: chat.id, lead, prazoEm: e.prazoEm }); }
+        else if ((chat.atribuidoEm || e.passadoEm || 0) >= hoje) s.semPrazo++;
+      }
+      for (const t of e.tentativas || []) {
+        if (!t || !t.em || t.em < hoje || t.origem === "assumida" || !t.vendedorId) continue;
+        const s = V(t.vendedorId, t.nome);
+        s.recebidos++;
+        if (t.origem === "redistribuido") r.redistribuidos++; else r.passados++;
+        if (t.ficaComEle) r.foraHorario++;
+        feed.push({ em: t.em, tipo: t.origem === "redistribuido" ? "redistribuido" : t.origem === "fila" ? "fila" : t.origem === "ponte_falhou" ? "ponte_falhou" : "passou", lead, chatId: chat.id, para: t.nome });
+        if (t.atendeuEm) {
+          const dt = Math.max(0, t.atendeuEm - t.em);
+          s.atendidos++; s.somaResp += dt; s.nResp++; r.atendidos++; r.somaResp += dt; r.nResp++;
+          feed.push({ em: t.atendeuEm, tipo: "atendeu", lead, chatId: chat.id, para: t.nome, min: Math.round(dt / 60000) });
+        }
+        if (t.estourou) s.perdidos++;
+      }
+    }
+    const ids = new Set([...elegiveis().map((v) => v.id), ...Object.keys(vend)]);
+    const abertos = {};
+    for (const id of ids) abertos[id] = abertosDe(id);
+    feed.sort((a, b) => b.em - a.em);
+    const p = ponte();
+    res.json({
+      agora: Date.now(), dentroHorario: dentroHorario(), horario: textoHorario(), prazoMin: c.prazoMin, tentativas: c.tentativas, limiteAbertos: c.limiteAbertos,
+      iaLigada: ativa(), proximo: proximoDaVez(),
+      resumo: { conversando: r.conversando, fila: r.fila, aguardando: r.aguardando, passados: r.passados, atendidos: r.atendidos, redistribuidos: r.redistribuidos, foraHorario: r.foraHorario, mediaRespMin: r.nResp ? Math.round(r.somaResp / r.nResp / 60000) : null },
+      vendedores: Object.values(vend).map(({ somaResp, ...s }) => ({ ...s, mediaRespMin: s.nResp ? Math.round(somaResp / s.nResp / 60000) : null })),
+      abertos, feed: feed.slice(0, 40),
+      ponte: p ? { ativa: p.ativa(), unidade: p.nomeOutra } : null,
+    });
+  });
   app.get("/api/eng/vendedores", auth, gerenteOnly, (req, res) => {
     const lista = (db.users || []).filter((u) => (u.role === "vendedor" || u.role === "gerente") && u.ativo).map((u) => ({ id: u.id, nome: u.nome, role: u.role, foto: u.foto || "", recebendo: !!u.oficialAtivo, peso: pesoDe(u), telefoneAviso: u.telefoneAviso || "", abertos: abertosDe(u.id) }));
     res.json(lista);
@@ -1215,7 +1306,7 @@ Regras:
     ativa, aoReceber, aoVendedorEnviar, filtrarContatos, marcarDisparo, ritmoMs, estaFora, textoIA, ESTADOS_IA, cfg,
     // v3.2: usado pelas telas da Clara (server/clara/rotas.js)
     agentes, agentePorId, agentePadrao, novoAgente, normalizarConfig, agenteDe, etapasIA, etapaPorId, etapaDe, etapaEntradaIA,
-    moverEtapa, registrarAtividade, contatoDe, simular, promptCompleto, analisar, atribuir, avisarVendedor, escolherVendedor,
+    moverEtapa, registrarAtividade, contatoDe, simular, promptCompleto, analisar, atribuir, avisarVendedor, escolherVendedor, leadNoPipeline, novoAviso, elegiveis, abertosDe,
     marcarSaiu, chaveFone, vendasPorFone, vendaDoChat, dentroHorario, prazoDoVendedor, textoHorario, unidadeNome, chaves, kb, agendarResposta, iaDoChat,
   };
 }

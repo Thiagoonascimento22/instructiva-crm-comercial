@@ -13,6 +13,7 @@ import { createRequire } from "module";
 // lógica central do "Lead Atualizado" (recorrente), pura e testada (server/leadRecorrente.js)
 import { decidirResponsavel, mesclarDados, registrarCaptacao } from "./leadRecorrente.js";
 import { instalarEngenharia, ESTADOS_IA } from "./engenharia.js";
+import { instalarPonte } from "./ponte.js";
 // v3.2: a Clara dentro do CRM (base de conhecimento + rotas das telas dela)
 import { instalarConhecimento } from "./clara/conhecimento.js";
 import { instalarRotasClara } from "./clara/rotas.js";
@@ -229,6 +230,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
       temFoto: !!n.fotoArquivo,
       fotoAtualizadaEm: n.fotoAtualizadaEm || 0,
       iaId: n.iaId || null, // IA padrão que atende os leads desse número (null = sem IA)
+      ponte: n.ponte || null, // v3.5: número da IA da outra unidade (só pras conversas que ela passou pra cá)
     };
   }
   // busca a URL da foto de perfil do WhatsApp Business do número
@@ -3009,6 +3011,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     const numeroCfg = numeroPermitido(req, b.numeroId);
     if (!numeroCfg) return res.status(400).json({ error: "Escolha um número válido (ou você não tem acesso a ele)" });
     if (!numeroCfg.ativo) return res.status(400).json({ error: "Esse número está inativo" });
+    if (numeroCfg.ponte) return res.status(400).json({ error: "Esse é o número da IA da outra unidade: o disparo sai de lá" });
     // modo: "template" (texto, ou imagem + texto embaixo) | "imagem" (só a imagem)
     const modo = b.modo === "imagem" ? "imagem" : "template";
     const templateName = String(b.template || "").trim();
@@ -3318,6 +3321,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     garantirEstrutura();
     const lista = (db.oficial.numeros || []).filter((n) => {
       if (n.ativo === false) return false;
+      if (n.ponte) return false; // v3.5: número da ponte (da outra unidade) não serve pra iniciar conversa aqui
       if (!tokenDe(n)) return false;
       if (req.user.role === "gerente") return true;
       return !n.vendedorId || podeVerVend(req.user, n.vendedorId);
@@ -4269,7 +4273,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
           campanhaId: c.campanhaId || null,
           campanhaNome: camp ? camp.nome : "",
           vendedorId: c.vendedorId || null,
-          vendedorNome: v ? v.nome : "",
+          vendedorNome: v ? v.nome : (c.vendedorId && String(c.vendedorId).startsWith("ponte:") ? c.vendedorNome || "" : ""),
           numeroOficialId: c.numeroOficialId,
           comIA: !!(c.eng && (c.eng.estado === "qualificando" || c.eng.estado === "fila")),
           iaPassou: !!(c.eng && c.eng.passadoEm && c.vendedorId),
@@ -4395,7 +4399,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
       origemDisparo: !!chat.origemDisparo,
       campanha: chat.campanha || "",
       vendedorId: chat.vendedorId || null,
-      vendedorNome: v ? v.nome : "",
+      vendedorNome: v ? v.nome : (chat.vendedorId && String(chat.vendedorId).startsWith("ponte:") ? chat.vendedorNome || "" : ""), // v3.5: vendedor da outra unidade
       temIA: !!chat.iaId,
       iaPausada: !!chat.iaPausada,
       iaUltimoErro: chat.iaUltimoErro || null,
@@ -4558,6 +4562,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
       chat.mensagens.push(msgObj);
       if (wamidMidia) { if (!db.oficial.wamidChat) db.oficial.wamidChat = {}; db.oficial.wamidChat[wamidMidia] = chat.id; }
       if (chat.iaId && !chat.iaPausada) chat.iaPausada = true;
+      try { engenharia.aoVendedorEnviar(chat, req.user); } catch (_) {} // v3.5: foto/áudio do vendedor também conta como resposta (prazo e ponte)
       if (chat.mensagens.length > 300) chat.mensagens = chat.mensagens.slice(-300);
       chat.atualizadoEm = ts;
       salvar();
@@ -5124,6 +5129,9 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     const nome = nomes[telefone] || telefone;
     // tenta casar com uma conversa de disparo já existente (tolera 9º dígito)
     let chat = acharChatTolerante(numeroCfg.id, telefone);
+    // v3.5: número da ponte (o da IA da outra unidade): só as conversas que a IA passou pra cá
+    const filtroPonte = ponte ? ponte.filtroEntrada(numeroCfg, chat) : null;
+    if (filtroPonte === "pular") return;
     if (!chat) chat = acharOuCriarChat(numeroCfg.id, telefone, nome);
     if (nome && nome !== telefone) chat.nome = nome;
 
@@ -5218,6 +5226,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     // ===== v3.1: Engenharia de Vendas OU distribuição pro vendedor =====
     // A IA nova cuida das conversas que vieram de um disparo com a IA (e do SAIR).
     // O resto segue a regra de sempre: sem dono -> dono do número / rodízio.
+    if (filtroPonte === "guardar") return; // conversa da ponte: já está com o vendedor daqui, sem IA nem rodízio
     if (engenharia.aoReceber(chat, numeroCfg, msgObj)) return;
     if (!chat.vendedorId) atribuirLead(chat);
   }
@@ -6310,12 +6319,14 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
 
   /* v3.1: Engenharia de Vendas (IA nova: qualifica, passa pro vendedor, prazo, fila, métricas) */
   let conhecimento = null;
+  let ponte = null;
   const engenharia = instalarEngenharia({
     app, db, salvar, auth, gerenteOnly, acharNumero, enviarTextoOficial, enviarTemplate, mostrarDigitando,
-    vendedoresElegiveis, pesoDe, normalizaTelefone, etapasCRM, garantirCRM,
+    vendedoresElegiveis, pesoDe, normalizaTelefone, etapasCRM, garantirCRM, ponte: () => ponte,
     obterVendas: () => (obterVendas ? obterVendas() : (db.vendas || { lista: [], pessoas: [] })),
     kb: () => conhecimento,
   });
+  ponte = instalarPonte({ app, db, salvar, auth, gerenteOnly, podeReceberLeads, pesoDe, acharNumero, acharChatTolerante, acharOuCriarChat, eng: () => engenharia });
   conhecimento = instalarConhecimento({ app, auth, gerenteOnly, dataDir: path.dirname(MEDIA_DIR), chaves: () => engenharia.chaves(), db, salvar });
   instalarRotasClara({ app, db, salvar, auth, gerenteOnly, podeVerVend, eng: engenharia, kb: conhecimento, vendas: vendasMod, ESTADOS_IA });
 

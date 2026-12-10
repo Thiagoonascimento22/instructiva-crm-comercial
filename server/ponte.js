@@ -1,0 +1,258 @@
+// v3.5: PONTE entre as unidades (Toledo ⇄ Jesuítas). Cada unidade continua com o próprio CRM.
+//
+// A IA mora em Toledo e conversa pelo número da Clara. Na hora de passar o lead, o rodízio inclui também
+// os vendedores LIGADOS de Jesuítas ("Quem recebe os leads" de lá), um por um, junto com os de Toledo.
+// Quando cai pra alguém de Jesuítas, a conversa vai pro CRM de Jesuítas, na caixa dele, com a nota da IA,
+// e ele responde de lá pelo MESMO número (o token de Jesuítas enxerga o número da Clara).
+// Toledo continua dono do prazo: se ninguém responder no prazo, o lead vai pro próximo (de qualquer unidade)
+// e sai da caixa de quem perdeu.
+//
+// Em Jesuítas o número da Clara fica cadastrado só como "número da ponte": ele só processa as conversas
+// que a IA passou pra lá (as outras respostas do disparo continuam só em Toledo, sem duplicar).
+//
+// Interruptor por unidade: PONTE_ATIVA=1 (desligada = nada muda). Segredo igual nas duas: PONTE_CHAVE.
+// Endereço da OUTRA unidade: PONTE_URL.
+import crypto from "crypto";
+
+export function instalarPonte(ctx) {
+  const { app, db, salvar, auth, gerenteOnly, podeReceberLeads, pesoDe, acharNumero, acharChatTolerante, acharOuCriarChat } = ctx;
+  const eng = () => ctx.eng();
+  const UNIDADE = String(process.env.UNIDADE || "").toLowerCase();
+  const CHAVE = String(process.env.PONTE_CHAVE || "");
+  const URL_OUTRA = String(process.env.PONTE_URL || "").replace(/\/+$/, "");
+  const ativa = () => process.env.PONTE_ATIVA === "1" && CHAVE.length >= 16 && /^https?:\/\//.test(URL_OUTRA);
+  const PREFIXO = "ponte:";
+  const nomeOutra = UNIDADE === "toledo" ? "Jesuítas" : UNIDADE === "jesuitas" ? "Toledo" : "outra unidade";
+  const st = { ultimaSync: 0, erro: "", remotos: [], recentes: {}, enviados: 0, falhas: 0, retirados: 0, atendeu: 0 };
+  const log = (...a) => console.log("[ponte]", ...a);
+
+  function chaveOk(req) {
+    const k = String(req.headers["x-ponte-chave"] || "");
+    if (!ativa() || !k || k.length !== CHAVE.length) return false;
+    try { return crypto.timingSafeEqual(Buffer.from(k), Buffer.from(CHAVE)); } catch (_) { return false; }
+  }
+  const soPonte = (req, res, next) => (chaveOk(req) ? next() : res.status(403).json({ error: "ponte desligada ou chave errada" }));
+
+  async function chamar(caminho, corpo, ms = 8000) {
+    const r = await fetch(URL_OUTRA + caminho, {
+      method: corpo ? "POST" : "GET",
+      headers: { "Content-Type": "application/json", "x-ponte-chave": CHAVE },
+      body: corpo ? JSON.stringify(corpo) : undefined,
+      signal: AbortSignal.timeout(ms),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    return j;
+  }
+  async function comTentativas(fn, vezes = 3, esperaMs = 3000) {
+    let ult;
+    for (let i = 0; i < vezes; i++) {
+      try { return await fn(); } catch (e) { ult = e; if (i < vezes - 1) await new Promise((r) => setTimeout(r, esperaMs)); }
+    }
+    throw ult;
+  }
+
+  /* ================= lado que RECEBE os leads (Jesuítas) ================= */
+  const abertosPonte = (uid) => Object.values(db.waChats || {}).filter((c) => c && c.ponte && c.ponte.ativo && c.vendedorId === uid && !c.encerrado && !(c.eng && c.eng.vendaEm)).length;
+  function vendedoresLocais() {
+    return (db.users || []).filter(podeReceberLeads).map((u) => ({
+      id: u.id, nome: u.nome, foto: u.foto || "", gerente: u.role === "gerente",
+      recebendo: !!u.oficialAtivo, peso: pesoDe(u), abertos: abertosPonte(u.id),
+    }));
+  }
+  app.get("/api/ponte/vendedores", soPonte, (req, res) => res.json({ unidade: UNIDADE, vendedores: vendedoresLocais() }));
+  // liga/desliga e peso de um vendedor daqui, pedido pelo painel da outra unidade
+  app.post("/api/ponte/vendedor/:id", soPonte, (req, res) => {
+    const u = (db.users || []).find((x) => x.id === req.params.id && podeReceberLeads(x));
+    if (!u) return res.status(404).json({ error: "Pessoa não encontrada" });
+    const b = req.body || {};
+    if (b.recebendo !== undefined) u.oficialAtivo = !!b.recebendo;
+    if (b.peso !== undefined) u.oficialPercentual = Math.max(1, Math.min(100, Number(b.peso) || 1));
+    salvar();
+    res.json({ ok: true, vendedores: vendedoresLocais() });
+  });
+
+  // o número da Clara cadastrado aqui só como ponte (não aparece pra disparo e só processa conversa passada pela IA)
+  function numeroPonte(n) {
+    if (!db.oficial.numeros) db.oficial.numeros = [];
+    let num = db.oficial.numeros.find((x) => x.phoneNumberId === n.phoneNumberId);
+    if (!num) {
+      num = { id: "num_ponte_" + String(n.phoneNumberId).slice(-8), apelido: (n.apelido || "IA") + " · ponte " + nomeOutra, numero: n.numero || "",
+        phoneNumberId: n.phoneNumberId, wabaId: n.wabaId || "", ativo: true, vendedorId: null, ponte: nomeOutra, criadoEm: Date.now() };
+      db.oficial.numeros.push(num);
+      log("número da ponte cadastrado:", num.apelido);
+    }
+    if (!num.ponte) num.ponte = nomeOutra;
+    num.ativo = true;
+    return num;
+  }
+
+  app.post("/api/ponte/receber", soPonte, (req, res) => {
+    try {
+      const b = req.body || {};
+      const u = (db.users || []).find((x) => x.id === b.vendedorId && podeReceberLeads(x));
+      if (!u) return res.status(404).json({ error: "Vendedor não existe aqui" });
+      if (!b.numero || !b.numero.phoneNumberId || !b.telefone) return res.status(400).json({ error: "faltou número ou telefone" });
+      const num = numeroPonte(b.numero);
+      let chat = acharChatTolerante(num.id, b.telefone) || acharOuCriarChat(num.id, String(b.telefone), b.nome || b.telefone);
+      if (b.nome && b.nome !== b.telefone) chat.nome = b.nome;
+      // histórico: o que veio de Toledo (só texto; foto/áudio ficam guardados lá)
+      const ultTs = (chat.mensagens || []).reduce((m, x) => Math.max(m, x.ts || 0), 0);
+      const vistos = new Set((chat.mensagens || []).map((x) => x.wamid).filter(Boolean));
+      for (const m of Array.isArray(b.mensagens) ? b.mensagens : []) {
+        if (!m || !m.ts || m.ts <= ultTs || (m.wamid && vistos.has(m.wamid))) continue;
+        chat.mensagens.push({ role: m.role === "me" ? "me" : "them", content: String(m.content || "").slice(0, 4000), ts: m.ts, wamid: m.wamid || undefined, template: m.template || undefined, ia: m.ia || undefined, daPonte: true });
+      }
+      if (chat.mensagens.length > 300) chat.mensagens = chat.mensagens.slice(-300);
+      const agora = Date.now();
+      // estava com outra pessoa daqui (o prazo dela passou): ela fica sabendo
+      const antes = chat.ponte && chat.ponte.ativo && chat.vendedorId && chat.vendedorId !== u.id ? chat.vendedorId : null;
+      if (antes) {
+        try { for (const a of eng().cfg().avisos || []) if (a.chatId === chat.id && a.tipo === "lead" && !a.lido) a.lido = true; } catch (_) {}
+        try { eng().novoAviso(antes, "perdeu", chat, "O prazo de resposta passou e o lead foi para " + u.nome); } catch (_) {}
+      }
+      chat.ponte = { ativo: true, de: nomeOutra, chave: String(b.chave || ""), em: agora };
+      chat.vendedorId = u.id; chat.vendedorNome = u.nome; chat.atribuidoEm = agora;
+      chat.respondeu = true; chat.origemDisparo = true; chat.encerrado = false; chat.iaPausada = true;
+      chat.naoLidas = Math.max(1, chat.naoLidas || 0); chat.atualizadoEm = agora;
+      if (b.campanha) chat.campanha = String(b.campanha).slice(0, 120);
+      chat.eng = { estado: "com_vendedor", ponte: true, vendedorId: u.id, passadoEm: agora, prazoEm: Number(b.prazoEm) || null,
+        nota: b.nota || null, qualificacao: b.qualificacao || {}, campos: b.campos || {}, temperatura: b.temperatura || null,
+        tentativas: [{ vendedorId: u.id, nome: u.nome, em: agora, expiraEm: Number(b.prazoEm) || null, origem: "ponte" }], atividades: [], notaNoLead: false };
+      if (!Array.isArray(chat.notas)) chat.notas = [];
+      chat.notas.push({ tipo: "ia_handoff", texto: `A IA de ${nomeOutra} passou essa conversa pra ${u.nome}` + (b.nota && b.nota.resumo ? " · " + String(b.nota.resumo).slice(0, 300) : ""), ts: agora, por: "IA" });
+      const E = eng();
+      try { E.registrarAtividade(chat, { tipo: "distribuido", autor: "ia", descricao: `A IA de ${nomeOutra} passou pra ${u.nome}`, dados: { vendedor_id: u.id } }); } catch (_) {}
+      try { E.leadNoPipeline(chat, u, null); } catch (e) { log("lead no pipeline:", e.message); }
+      try { E.avisarVendedor(chat); } catch (e) { log("aviso:", e.message); }
+      salvar();
+      st.enviados++;
+      log(`recebeu ${b.telefone} → ${u.nome}`);
+      res.json({ ok: true, chatId: chat.id });
+    } catch (e) {
+      console.error("[ponte] receber:", e.message);
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  // o prazo passou (ou o gerente mudou): a conversa sai da caixa de quem estava com ela aqui
+  app.post("/api/ponte/retirar", soPonte, (req, res) => {
+    const b = req.body || {};
+    const num = (db.oficial.numeros || []).find((x) => x.phoneNumberId === b.phoneNumberId);
+    const chat = num && acharChatTolerante(num.id, String(b.telefone || ""));
+    if (!chat || !chat.ponte) return res.json({ ok: true, nada: true });
+    if (b.vendedorId && chat.vendedorId !== b.vendedorId) return res.json({ ok: true, outro: true });
+    chat.ponte.ativo = false; chat.ponte.retiradoEm = Date.now();
+    chat.encerrado = true;
+    if (chat.eng) { chat.eng.estado = "transferido"; chat.eng.prazoEm = null; }
+    if (!Array.isArray(chat.notas)) chat.notas = [];
+    chat.notas.push({ tipo: "ia_handoff", texto: "O prazo de resposta passou e a conversa foi para " + (b.para || "outro vendedor"), ts: Date.now(), por: "Sistema" });
+    try { for (const a of eng().cfg().avisos || []) if (a.chatId === chat.id && a.tipo === "lead" && !a.lido) a.lido = true; } catch (_) {}
+    try { if (chat.vendedorId) eng().novoAviso(chat.vendedorId, "perdeu", chat, "O prazo de resposta passou e o lead foi para " + (b.para || "outro vendedor")); } catch (_) {}
+    salvar();
+    st.retirados++;
+    res.json({ ok: true });
+  });
+
+  // o vendedor daqui respondeu uma conversa da ponte: avisa a unidade da IA (para o prazo)
+  function noEnvioVendedor(chat, user) {
+    if (!ativa() || !chat || !chat.ponte || !chat.ponte.ativo || chat.ponte.avisouAtendeu) return;
+    chat.ponte.avisouAtendeu = Date.now();
+    const corpo = { tipo: "atendeu", chave: chat.ponte.chave, telefone: chat.numero, vendedor: { id: user ? user.id : chat.vendedorId, nome: user ? user.nome : chat.vendedorNome } };
+    comTentativas(() => chamar("/api/ponte/evento", corpo), 4, 5000).then(() => { st.atendeu++; }).catch((e) => {
+      chat.ponte.avisouAtendeu = null; // tenta de novo na próxima mensagem
+      log("não consegui avisar que atendeu:", e.message);
+    });
+  }
+  // conversa da ponte na chegada de mensagem: "pular" (não é dessa unidade) | "guardar" (só guarda, sem IA nem rodízio) | null
+  function filtroEntrada(numeroCfg, chat) {
+    if (numeroCfg && numeroCfg.ponte) return chat && chat.ponte && chat.ponte.ativo ? "guardar" : "pular";
+    if (chat && chat.ponte) return "guardar";
+    return null;
+  }
+
+  /* ================= lado da IA (Toledo) ================= */
+  const ehRemoto = (id) => String(id || "").startsWith(PREFIXO);
+  async function sincronizar() {
+    if (!ativa()) return;
+    try {
+      const j = await chamar("/api/ponte/vendedores", null, 8000);
+      st.remotos = (j.vendedores || []).map((v) => ({
+        id: PREFIXO + v.id, idRemoto: v.id, nome: v.nome, foto: v.foto || "", gerente: !!v.gerente, role: "vendedor", remoto: true, unidade: nomeOutra,
+        oficialAtivo: !!v.recebendo, oficialPercentual: Number(v.peso) || 1, abertosRemoto: Number(v.abertos) || 0,
+      }));
+      st.ultimaSync = Date.now(); st.erro = ""; st.recentes = {};
+    } catch (e) { st.erro = e.message; }
+  }
+  setInterval(() => { sincronizar().catch(() => {}); }, 15000).unref();
+  setTimeout(() => { sincronizar().catch(() => {}); }, 3000).unref();
+  const fresco = () => ativa() && Date.now() - st.ultimaSync < 90000;
+  // vendedores da outra unidade que estão recebendo agora (entram no rodízio da IA junto com os daqui)
+  const remotosElegiveis = () => (fresco() ? st.remotos.filter((v) => v.oficialAtivo) : []);
+  const abertosRemoto = (id) => { const v = st.remotos.find((x) => x.id === id); return (v ? v.abertosRemoto : 0) + (st.recentes[id] || 0); };
+
+  function mensagensParaPonte(chat) {
+    return (chat.mensagens || []).slice(-60).map((m) => {
+      let t = String(m.content || "");
+      if (m.transcricao) t = "🎤 Áudio: " + m.transcricao;
+      return { role: m.role, content: t, ts: m.ts, wamid: m.wamid, template: m.template, ia: m.ia };
+    });
+  }
+  async function enviarLead(chat, v, origem) {
+    const n = acharNumero(chat.numeroOficialId);
+    if (!n || !n.phoneNumberId) throw new Error("número da conversa não encontrado");
+    st.recentes[v.id] = (st.recentes[v.id] || 0) + 1;
+    const e = chat.eng || {};
+    const corpo = {
+      chave: chat.id, telefone: chat.numero, nome: chat.nome && chat.nome !== chat.numero ? chat.nome : "",
+      numero: { phoneNumberId: n.phoneNumberId, wabaId: n.wabaId, numero: n.numero, apelido: n.apelido },
+      vendedorId: v.idRemoto, origem, prazoEm: e.prazoEm || null, nota: e.nota || null,
+      qualificacao: e.qualificacao || {}, campos: e.campos || {}, temperatura: e.temperatura || null,
+      campanha: chat.campanha || "", mensagens: mensagensParaPonte(chat),
+    };
+    await comTentativas(() => chamar("/api/ponte/receber", corpo, 10000), 3, 3000);
+    st.enviados++;
+    log(`passou ${chat.numero} → ${v.nome} (${nomeOutra})`);
+  }
+  function retirar(chat, idAnterior, novoNome) {
+    const n = acharNumero(chat.numeroOficialId);
+    if (!n) return;
+    const corpo = { telefone: chat.numero, phoneNumberId: n.phoneNumberId, vendedorId: String(idAnterior).slice(PREFIXO.length), para: novoNome };
+    comTentativas(() => chamar("/api/ponte/retirar", corpo), 3, 4000).then(() => { st.retirados++; }).catch((e) => log("não consegui tirar da caixa de lá:", e.message));
+  }
+  // a outra unidade avisa: o vendedor de lá respondeu
+  app.post("/api/ponte/evento", soPonte, (req, res) => {
+    const b = req.body || {};
+    let chat = b.chave && db.waChats[b.chave];
+    if (!chat || !chat.eng) return res.json({ ok: true, nada: true });
+    const uid = PREFIXO + (b.vendedor && b.vendedor.id);
+    if (b.tipo === "atendeu" && chat.vendedorId === uid) {
+      try { eng().aoVendedorEnviar(chat, { id: uid, nome: (b.vendedor && b.vendedor.nome) || "", role: "vendedor" }); } catch (_) {}
+      if (!Array.isArray(chat.notas)) chat.notas = [];
+      chat.notas.push({ tipo: "ia_handoff", texto: ((b.vendedor && b.vendedor.nome) || "O vendedor") + " (" + nomeOutra + ") respondeu o lead", ts: Date.now(), por: "Sistema" });
+      chat.atualizadoEm = Date.now();
+      salvar();
+      st.atendeu++;
+    }
+    res.json({ ok: true });
+  });
+
+  // painel: situação da ponte + liga/desliga vendedor da outra unidade
+  app.get("/api/eng/ponte", auth, gerenteOnly, (req, res) => res.json({
+    ativa: ativa(), unidadeRemota: nomeOutra, ok: fresco(), ultimaSync: st.ultimaSync, erro: st.erro,
+    enviados: st.enviados, retirados: st.retirados, atendeu: st.atendeu,
+    vendedores: st.remotos.map((v) => ({ id: v.id, nome: v.nome, foto: v.foto, gerente: v.gerente, recebendo: v.oficialAtivo, peso: v.oficialPercentual, abertos: abertosRemoto(v.id), unidade: v.unidade })),
+  }));
+  app.post("/api/eng/ponte/vendedor/:id", auth, gerenteOnly, async (req, res) => {
+    if (!ativa()) return res.status(400).json({ error: "A ponte com " + nomeOutra + " está desligada" });
+    try {
+      const id = String(req.params.id).replace(PREFIXO, "");
+      await chamar("/api/ponte/vendedor/" + encodeURIComponent(id), { recebendo: req.body && req.body.recebendo, peso: req.body && req.body.peso });
+      await sincronizar();
+      res.json({ ok: true });
+    } catch (e) { res.status(502).json({ error: "Não consegui falar com " + nomeOutra + ": " + e.message }); }
+  });
+
+  if (ativa()) log(`LIGADA nesta unidade (${UNIDADE || "?"}) ⇄ ${nomeOutra}`);
+  return { ativa, ehRemoto, remotosElegiveis, abertosRemoto, enviarLead, retirar, noEnvioVendedor, filtroEntrada, sincronizar, nomeOutra };
+}

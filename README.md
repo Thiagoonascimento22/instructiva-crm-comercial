@@ -57,6 +57,15 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
   ficava "rodando" pra sempre). Disparos parados há mais de 6 h ficam "Pausada" (não manda mensagem velha). Erro de
   pagamento/conta da Meta tenta de novo 4x (1 min) e depois pausa SEM tirar ninguém da fila; falta de rede e "vá mais
   devagar" (130429) tentam o mesmo contato de novo. Tempo máximo de espera da Meta: 45 s.
+- **Ponte entre as unidades** (v3.5, `server/ponte.js`): a IA (Toledo) distribui um por um entre os ligados de Toledo
+  E de Jesuítas. Quem é de Jesuítas recebe a conversa no CRM de Jesuítas (caixa, aviso e card no Pipeline) e responde
+  de lá pelo mesmo número da IA; Toledo cuida do prazo (estourou → próximo, de qualquer unidade, e sai da caixa de quem
+  perdeu). Em Jesuítas o número da IA vira "número da ponte": só processa conversa que a IA passou pra lá. Se a outra
+  unidade não responder, o lead fica com alguém daqui. Variáveis nas DUAS unidades: `PONTE_ATIVA=1` (interruptor),
+  `PONTE_CHAVE` (segredo igual nas duas) e `PONTE_URL` (endereço da outra; Toledo é o `…-66e3.up.railway.app`).
+- **Painel de distribuição ao vivo** (v3.5, Métricas da IA e "Quem recebe os leads da IA"): quem recebe (liga/desliga
+  e leads por rodada, das duas unidades, valendo na hora), quem é a vez, quem está esperando resposta com o tempo que
+  falta, atendidos, perdidos no prazo, em aberto, e o que acabou de acontecer. As regras salvam sozinhas.
 - **Cérebro da IA** (Treinar a IA › Cérebro da IA): o cérebro de cada IA (salvo com o treinamento) e o das análises.
   Chaves: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (variável ou
   colada na tela). O OpenRouter dá acesso a DeepSeek, Grok, Qwen, Mistral, Llama etc. com uma chave só.

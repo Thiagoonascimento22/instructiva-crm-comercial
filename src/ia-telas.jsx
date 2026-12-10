@@ -97,7 +97,7 @@ function BarrasH({ itens, total }) {
 }
 
 /* ---------------- Métricas da IA ---------------- */
-export function MetricasIA({ showToast, onCerebro }) {
+export function MetricasIA({ showToast, onCerebro, onAbrirConversa }) {
   const [d, setD] = useState(null);
   const [dias, setDias] = useState(30);
   const [camp, setCamp] = useState("");
@@ -116,6 +116,7 @@ export function MetricasIA({ showToast, onCerebro }) {
         </div>
         {d && !d.erro && <div className="ia-cerebros">Conversa: <b>{d.ia.modelo}</b> · Análises: <b>{d.ia.modeloAnalises}</b> <button type="button" className="ia-link" onClick={onCerebro}>trocar</button></div>}
       </div>
+      <PainelDistribuicao showToast={showToast} abrirConversa={onAbrirConversa} />
       <AnaliseCompleta dias={dias} camp={camp} showToast={showToast} onCerebro={onCerebro} />
       {!d ? <div className="panel" style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div>
         : d.erro ? <div className="panel" style={{ padding: 24 }}>Não consegui carregar as métricas.</div>
@@ -416,6 +417,225 @@ function Relatorio({ r, showToast }) {
         {(x.oportunidades || []).length > 0 && <div className="ia-rel-bloco"><h5>Oportunidades</h5><ul>{x.oportunidades.map((t, i) => <li key={i}><Ico.brilho />{t}</li>)}</ul></div>}
       </div>
       {x.previsao && <div className="ia-rel-prev"><b>Previsão</b> {x.previsao}</div>}
+    </div>
+  );
+}
+
+/* ============================================================
+   v3.5 · PAINEL DE DISTRIBUIÇÃO (ao vivo)
+   Quem recebe os leads da IA (Toledo + Jesuítas pela ponte), quem é o próximo, quem está
+   esperando resposta (com o tempo que falta), quem atendeu, quem perdeu o prazo e o que
+   acabou de acontecer. Liga/desliga e "leads por rodada" valem na hora. As regras salvam sozinhas.
+   ============================================================ */
+const hhmm = (ts) => new Date(ts).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+const faltaTxt = (ms) => { if (ms <= 0) return "estourou"; const m = Math.floor(ms / 60000), s = Math.floor((ms % 60000) / 1000); return m ? m + " min" : s + " s"; };
+
+export function PainelDistribuicao({ showToast, abrirConversa }) {
+  const [d, setD] = useState(null);
+  const [locais, setLocais] = useState([]);
+  const [ponte, setPonte] = useState(null);
+  const [erro, setErro] = useState("");
+  const [agora, setAgora] = useState(Date.now());
+  const [gerentes, setGerentes] = useState(false);
+  const [mexendo, setMexendo] = useState({});
+  const carregar = React.useCallback(() => Promise.all([
+    api.engDistribuicao(), api.ofVendedores(), api.engPonte().catch(() => null),
+  ]).then(([dist, loc, pt]) => { setD(dist); setLocais(loc || []); setPonte(pt); setErro(""); }).catch((e) => setErro(e.message)), []);
+  useEffect(() => { carregar(); const t = setInterval(carregar, 5000); const r = setInterval(() => setAgora(Date.now()), 1000); return () => { clearInterval(t); clearInterval(r); }; }, [carregar]);
+
+  if (!d) return <div className="panel" style={{ padding: 30, textAlign: "center" }}>{erro ? "Não consegui carregar: " + erro : <span className="spin" />}</div>;
+  const st = {}; for (const v of d.vendedores || []) st[v.id] = v;
+  const nomeUnid = ponte && ponte.ativa ? (ponte.unidadeRemota === "Jesuítas" ? "Toledo" : "Jesuítas") : null;
+  const linhas = [
+    ...locais.map((v) => ({ id: v.id, nome: v.nome, gerente: v.gerente, recebendo: v.oficialAtivo, peso: Number(v.oficialPercentual) > 0 ? Number(v.oficialPercentual) : 1, unidade: nomeUnid, remoto: false })),
+    ...((ponte && ponte.ativa && ponte.vendedores) || []).map((v) => ({ id: v.id, nome: v.nome, gerente: v.gerente, recebendo: v.recebendo, peso: v.peso || 1, unidade: v.unidade, remoto: true })),
+  ];
+  const ligados = linhas.filter((v) => v.recebendo);
+  const visiveis = linhas.filter((v) => v.recebendo || !v.gerente || gerentes || (st[v.id] && st[v.id].recebidos));
+  const grupos = nomeUnid ? [nomeUnid, ponte.unidadeRemota] : [null];
+  const lim = Number(d.limiteAbertos) || 0;
+  const r = d.resumo || {};
+
+  async function mudar(v, dados, txt) {
+    setMexendo((m) => ({ ...m, [v.id]: true }));
+    try {
+      if (v.remoto) await api.engPonteVendedor(v.id, dados.recebendo !== undefined ? { recebendo: dados.recebendo } : { peso: dados.peso });
+      else await api.ofEditarVendedor(v.id, dados.recebendo !== undefined ? { oficialAtivo: dados.recebendo } : { oficialPercentual: dados.peso });
+      await carregar();
+      if (txt) showToast && showToast(txt);
+    } catch (e) { showToast && showToast(e.message); }
+    finally { setMexendo((m) => ({ ...m, [v.id]: false })); }
+  }
+
+  const kpis = [
+    ["IA conversando agora", r.conversando, "leads respondendo a IA"],
+    ["Passados hoje", r.passados, "a IA entregou pro vendedor"],
+    ["Esperando o vendedor", r.aguardando, "com o prazo correndo", r.aguardando ? "alerta" : ""],
+    ["Atendidos hoje", r.atendidos, r.mediaRespMin != null ? "1ª resposta em " + r.mediaRespMin + " min, na média" : "ainda ninguém"],
+    ["Foram pro próximo", r.redistribuidos, "o prazo estourou", r.redistribuidos ? "atencao" : ""],
+    ["Na fila", r.fila, "sem ninguém livre", r.fila ? "alerta" : ""],
+  ];
+  return (
+    <section className="dist">
+      <div className="dist-topo">
+        <div className="dist-titulo">
+          <span className="dist-vivo"><i />Ao vivo</span>
+          <h3>Distribuição dos leads da IA</h3>
+        </div>
+        <div className="dist-status">
+          <span className={"dist-chip " + (d.dentroHorario ? "ok" : "fora")}>{d.dentroHorario ? `No horário · ${d.prazoMin} min pra responder` : "Fora do horário · o lead fica com quem recebe"}</span>
+          {ponte && (ponte.ativa
+            ? <span className={"dist-chip " + (ponte.ok ? "ok" : "erro")}>{ponte.ok ? `${nomeUnid} + ${ponte.unidadeRemota} no mesmo rodízio` : `Sem conexão com ${ponte.unidadeRemota} (só ${nomeUnid} recebe)`}</span>
+            : null)}
+          {!d.iaLigada && <span className="dist-chip erro">Nenhuma IA ligada</span>}
+        </div>
+      </div>
+
+      <div className="dist-kpis">
+        {kpis.map(([t, n, sub, cls]) => <div key={t} className={"dist-kpi " + (cls || "")}><span>{t}</span><b>{num(n)}</b><em>{sub}</em></div>)}
+      </div>
+
+      <div className="dist-corpo">
+        <div className="dist-lista">
+          <div className="dist-lista-topo">
+            <div><b>Quem recebe</b> <span className="dist-sub">{ligados.length} ligado(s) · um por um, na ordem do rodízio · muda na hora</span></div>
+            {d.proximo && <div className="dist-prox">Próximo: <b>{d.proximo.nome}</b>{d.proximo.unidade ? <em> · {d.proximo.unidade}</em> : null}</div>}
+          </div>
+          {grupos.map((g) => {
+            const doGrupo = visiveis.filter((v) => (g ? (v.remoto ? v.unidade === g : g === nomeUnid) : true))
+              .sort((a, b) => (b.recebendo - a.recebendo) || (a.gerente - b.gerente) || a.nome.localeCompare(b.nome));
+            if (!doGrupo.length) return null;
+            return (
+              <div key={g || "x"} className="dist-grupo">
+                {g && <div className="dist-grupo-nome">{g}</div>}
+                {doGrupo.map((v) => {
+                  const s = st[v.id] || {}, ab = (d.abertos && d.abertos[v.id]) || 0;
+                  const urg = (s.aguardando || []).slice().sort((a, b) => a.prazoEm - b.prazoEm)[0];
+                  const prox = d.proximo && d.proximo.id === v.id;
+                  return (
+                    <div key={v.id} className={"dist-v" + (v.recebendo ? " on" : "") + (prox ? " prox" : "")}>
+                      <button type="button" className={"dist-sw" + (v.recebendo ? " on" : "")} disabled={mexendo[v.id]} aria-label={(v.recebendo ? "Desligar " : "Ligar ") + v.nome}
+                        onClick={() => mudar(v, { recebendo: !v.recebendo }, (v.recebendo ? "Desligado: " : "Ligado: ") + v.nome.split(" ")[0] + " (vale já pro próximo lead)")}><i /></button>
+                      <Avatar nome={v.nome} size={30} />
+                      <div className="dist-v-nome">
+                        <b>{v.nome}{v.gerente && <span className="dist-tag">Gerente</span>}{prox && <span className="dist-tag vez">É a vez</span>}</b>
+                        <span>{v.recebendo ? `${s.recebidos || 0} recebido(s) hoje · ${s.atendidos || 0} atendido(s)${s.mediaRespMin != null ? " · responde em " + s.mediaRespMin + " min" : ""}` : "desligado: não recebe lead da IA"}</span>
+                      </div>
+                      <div className="dist-v-num">
+                        {urg ? <span className={"dist-esp" + (urg.prazoEm - agora < 120000 ? " urg" : "")} title={"Esperando resposta: " + (s.aguardando || []).map((a) => a.lead).join(", ")}>
+                          {s.aguardando.length} esperando · {faltaTxt(urg.prazoEm - agora)}</span>
+                          : s.semPrazo ? <span className="dist-esp leve">{s.semPrazo} sem resposta (fora do horário)</span> : null}
+                        {s.perdidos ? <span className="dist-perdeu">perdeu {s.perdidos} no prazo</span> : null}
+                        <span className="dist-ab" title="Leads da IA em aberto com essa pessoa (limite por vendedor)">
+                          <i style={{ width: lim ? Math.min(100, (100 * ab) / lim) + "%" : 0 }} />{ab}{lim ? "/" + lim : ""} em aberto</span>
+                      </div>
+                      {v.recebendo && (
+                        <div className="dist-peso" title="Quantos leads essa pessoa recebe a cada rodada">
+                          <button type="button" disabled={mexendo[v.id] || v.peso <= 1} onClick={() => mudar(v, { peso: v.peso - 1 })} aria-label="menos">−</button>
+                          <span>{v.peso}</span>
+                          <button type="button" disabled={mexendo[v.id]} onClick={() => mudar(v, { peso: v.peso + 1 })} aria-label="mais">+</button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+          {linhas.some((v) => v.gerente && !v.recebendo) && (
+            <button type="button" className="ia-link dist-mais" onClick={() => setGerentes(!gerentes)}>{gerentes ? "Esconder gerentes desligados" : "Mostrar gerentes (pra ligar alguém no rodízio)"}</button>
+          )}
+          <p className="dist-nota">O número ao lado de quem está ligado é quantos leads a pessoa recebe a cada rodada (1 = igual a todo mundo).</p>
+        </div>
+
+        <div className="dist-feed">
+          <div className="dist-lista-topo"><b>Agora há pouco</b></div>
+          {!(d.feed || []).length ? <div className="ia-vazio">Nada hoje ainda. Quando a IA passar um lead, aparece aqui na hora.</div> : (
+            <ul>
+              {d.feed.slice(0, 18).map((f, i) => (
+                <li key={i} className={"dist-ev " + f.tipo}>
+                  <time>{hhmm(f.em)}</time>
+                  <span>
+                    {f.tipo === "atendeu" ? <><b>{f.para}</b> respondeu <button type="button" className="ia-link" onClick={() => abrirConversa && abrirConversa(f.chatId)}>{f.lead}</button> em {f.min} min</>
+                      : f.tipo === "redistribuido" ? <>Prazo estourou: <button type="button" className="ia-link" onClick={() => abrirConversa && abrirConversa(f.chatId)}>{f.lead}</button> foi pra <b>{f.para}</b></>
+                      : f.tipo === "fila" ? <><button type="button" className="ia-link" onClick={() => abrirConversa && abrirConversa(f.chatId)}>{f.lead}</button> saiu da fila → <b>{f.para}</b></>
+                      : f.tipo === "ponte_falhou" ? <>Não deu pra entregar na outra unidade: <b>{f.lead}</b> ficou com <b>{f.para}</b></>
+                      : <>IA passou <button type="button" className="ia-link" onClick={() => abrirConversa && abrirConversa(f.chatId)}>{f.lead}</button> → <b>{f.para}</b></>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+
+      <RegrasPassagem showToast={showToast} />
+    </section>
+  );
+}
+
+/* regras da passagem: salvam sozinhas a cada mudança e valem na hora */
+export function RegrasPassagem({ showToast }) {
+  const [aberto, setAberto] = useState(false);
+  const [r, setR] = useState(null);
+  const [h, setH] = useState(null);
+  const [estado, setEstado] = useState("");
+  const pend = React.useRef(null), primeira = React.useRef(true);
+  useEffect(() => { api.engConfig().then((c) => { setR({ prazoMin: c.prazoMin, tentativas: c.tentativas, limiteAbertos: c.limiteAbertos, ritmoPorMin: c.ritmoPorMin, pularClientes: !!c.pularClientes }); setH(JSON.parse(JSON.stringify(c.horario))); }).catch(() => {}); }, []);
+  useEffect(() => {
+    if (!r || !h) return;
+    if (primeira.current) { primeira.current = false; return; }
+    const dados = { ...Object.fromEntries(Object.entries(r).filter(([, v]) => v !== "" && v != null)), horario: h };
+    pend.current = dados; setEstado("salvando");
+    const t = setTimeout(async () => {
+      try { await api.engSalvarConfig(dados); if (pend.current === dados) pend.current = null; setEstado("salvo"); }
+      catch (e) { setEstado("erro"); showToast && showToast(e.message); }
+    }, 900);
+    return () => clearTimeout(t);
+  }, [r, h]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { if (pend.current) api.engSalvarConfig(pend.current).catch(() => {}); }, []);
+  if (!r || !h) return null;
+  const DIAS_LB = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+  const num = (k, v) => setR({ ...r, [k]: v === "" ? "" : Number(v) });
+  const dia = (d, k, v) => setH({ ...h, [d]: { ...h[d], [k]: v } });
+  return (
+    <div className="dist-regras">
+      <button type="button" className="dist-regras-topo" onClick={() => setAberto(!aberto)} aria-expanded={aberto}>
+        <b>Regras da passagem</b>
+        <span>{r.prazoMin} min pra responder · {r.tentativas} tentativa(s) · até {r.limiteAbertos} em aberto por pessoa · disparo com IA a {r.ritmoPorMin}/min</span>
+        <em>{estado === "salvando" ? "salvando…" : estado === "salvo" ? "✓ salvo, já vale" : estado === "erro" ? "não salvou" : aberto ? "fechar" : "mudar"}</em>
+      </button>
+      {aberto && (
+        <div className="dist-regras-corpo">
+          <div className="eng-linha3">
+            <div className="eng-campo"><label>Prazo pra responder (min)</label><input className="input" type="number" min={1} value={r.prazoMin} onChange={(e) => num("prazoMin", e.target.value)} /></div>
+            <div className="eng-campo"><label>Passa pra quantas pessoas antes de avisar o gerente</label><input className="input" type="number" min={1} max={10} value={r.tentativas} onChange={(e) => num("tentativas", e.target.value)} /></div>
+            <div className="eng-campo"><label>Máximo de leads em aberto por pessoa</label><input className="input" type="number" min={1} value={r.limiteAbertos} onChange={(e) => num("limiteAbertos", e.target.value)} /></div>
+            <div className="eng-campo"><label>Ritmo do disparo com IA (mensagens/min)</label><input className="input" type="number" min={5} max={600} value={r.ritmoPorMin} onChange={(e) => num("ritmoPorMin", e.target.value)} /></div>
+          </div>
+          <label className="eng-check"><input type="checkbox" checked={r.pularClientes} onChange={(e) => setR({ ...r, pularClientes: e.target.checked })} /> Não disparar com a IA pra quem já é aluno</label>
+          <div className="eng-campo">
+            <label>Horário do time</label>
+            <p className="eng-dica">O prazo só conta dentro do horário. Lead que chega fora do horário, ou prazo que bate no almoço ou no fim do dia, fica com quem recebeu.</p>
+            <div className="eng-horario">
+              <div className="eng-dia eng-dia-h"><span /><span>Abre</span><span>Almoço (sai e volta)</span><span>Fecha</span></div>
+              {["1", "2", "3", "4", "5", "6", "0"].map((d) => (
+                <div key={d} className={"eng-dia" + (h[d].on ? "" : " off")}>
+                  <label><input type="checkbox" checked={h[d].on} onChange={(e) => dia(d, "on", e.target.checked)} /> {DIAS_LB[d]}</label>
+                  <input className="input" type="time" aria-label={DIAS_LB[d] + ": abre"} value={h[d].inicio} disabled={!h[d].on} onChange={(e) => dia(d, "inicio", e.target.value)} />
+                  <div className="eng-almoco">
+                    <span className="eng-almoco-lb">Almoço</span>
+                    <input className="input" type="time" aria-label={DIAS_LB[d] + ": sai pro almoço"} value={h[d].almocoIni || ""} disabled={!h[d].on} onChange={(e) => dia(d, "almocoIni", e.target.value)} />
+                    <span>até</span>
+                    <input className="input" type="time" aria-label={DIAS_LB[d] + ": volta do almoço"} value={h[d].almocoFim || ""} disabled={!h[d].on} onChange={(e) => dia(d, "almocoFim", e.target.value)} />
+                  </div>
+                  <input className="input" type="time" aria-label={DIAS_LB[d] + ": fecha"} value={h[d].fim} disabled={!h[d].on} onChange={(e) => dia(d, "fim", e.target.value)} />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { api, getToken, setToken, setPipelineAtual } from "./api.js";
 import { LOGO_FULL, LOGO_LIGHT } from "./logos.js";
 // v3.3: telas da IA num pedaço separado (só baixa quando alguém abre)
 const MetricasIA = lazy(() => import("./ia-telas.jsx").then((m) => ({ default: m.MetricasIA })));
+const PainelDistribuicao = lazy(() => import("./ia-telas.jsx").then((m) => ({ default: m.PainelDistribuicao })));
 const Carregando = () => <div className="panel" style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div>;
 
 function Portal({ children }) {
@@ -657,8 +658,8 @@ export default function App() {
           {view === "whatsapp" && tela("caixa") && mod("caixa") && <WhatsApp user={user} showToast={showToast} target={waTarget} onTargetUsed={() => setWaTarget(null)} recarregarSol={carregarMinhasSol} onAbrirLead={(isGer || vendPode("crm")) && mod("crm") ? (id) => { setCrmAbrir(id); setView("crm"); } : null} />}
           {view === "treinarIA" && isGer && <ClaraFrame key={rotaTreinar} rota={rotaTreinar} onAbrir={abrirDoClara} />}
           {view === "funilIA" && tela("funilIA") && <ClaraFrame rota="/funil" onAbrir={abrirDoClara} />}
-          {view === "metricasIA" && isGer && <Suspense fallback={<Carregando />}><MetricasIA showToast={showToast} onCerebro={abrirCerebro} /></Suspense>}
-          {passagemIA && <ModalPassagemIA onClose={() => setPassagemIA(false)} showToast={showToast} />}
+          {view === "metricasIA" && isGer && <Suspense fallback={<Carregando />}><MetricasIA showToast={showToast} onCerebro={abrirCerebro} onAbrirConversa={(id) => abrirDoClara("conversa", id)} /></Suspense>}
+          {passagemIA && <ModalPassagemIA onClose={() => setPassagemIA(false)} showToast={showToast} onAbrir={(id) => { setPassagemIA(false); abrirDoClara("conversa", id); }} />}
           {view === "disparo" && tela("disparo") && mod("disparo") && <OficialDisparo isGer={isGer} showToast={showToast} preset={disparoPreset} onPresetUsado={() => setDisparoPreset(null)} />}
           {view === "numeros" && isGer && mod("numeros") && <OficialNumeros showToast={showToast} />}
           {view === "vendas" && (isGer || vendPode("vendas")) && mod("vendas") && <PainelVendas showToast={showToast} isGer={isGer} ehLider={ehLider} />}
@@ -925,21 +926,18 @@ function ClaraFrame({ rota, onAbrir }) {
   return <iframe ref={ref} className="clara-frame" title="Clara" src={"/ia" + rota} />;
 }
 
-/* v3.2: regras da passagem da IA pro vendedor (prazo, horário, limite, aviso no WhatsApp pessoal) */
-function ModalPassagemIA({ onClose, showToast }) {
-  const [cfg, setCfg] = useState(null);
-  const [salvando, setSalvando] = useState(false);
-  useEffect(() => { api.engConfig().then(setCfg).catch((e) => showToast(e.message)); }, []);
-  async function salvar(parcial, msg) {
-    setSalvando(true);
-    try { setCfg(await api.engSalvarConfig(parcial)); showToast(msg || "✓ Salvo"); } catch (e) { showToast(e.message); } finally { setSalvando(false); }
-  }
+/* v3.5: distribuição dos leads da IA (quem recebe, ao vivo, regras que salvam sozinhas) */
+function ModalPassagemIA({ onClose, showToast, onAbrir }) {
   return (
     <Portal>
       <div className="modal" onClick={(e) => e.target === e.currentTarget && onClose()}>
-        <div className="modal-box eng-modal">
+        <div className="modal-box eng-modal" style={{ width: "min(1100px, calc(100vw - 32px))", maxWidth: "none" }}>
           <div className="modal-head"><h3>Quem recebe os leads da IA</h3><button className="crm-x" onClick={onClose}>✕</button></div>
-          {!cfg ? <div style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div> : <div className="eng"><EngRegras cfg={cfg} salvar={salvar} salvando={salvando} showToast={showToast} /></div>}
+          <div style={{ padding: "4px 18px 18px" }}>
+            <Suspense fallback={<div style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div>}>
+              <PainelDistribuicao showToast={showToast} abrirConversa={onAbrir} />
+            </Suspense>
+          </div>
         </div>
       </div>
     </Portal>
@@ -2154,7 +2152,7 @@ function OficialDisparo({ isGer = true, showToast, preset = null, onPresetUsado 
   };
   useEffect(() => {
     carregarCampanhas();
-    api.ofNumeros().then((ns) => setNumeros(ns.filter((n) => n.ativo))).catch(() => {});
+    api.ofNumeros().then((ns) => setNumeros(ns.filter((n) => n.ativo && !n.ponte))).catch(() => {});
     if (!isGer) api.ofMeuLimite().then(setMeuLimite).catch(() => {});
     // atualiza os números do disparo a cada 10s; a recontagem completa (pesada: lê
     // todas as conversas) roda no máx. a cada 2 min — v2.5
@@ -13727,85 +13725,3 @@ function AvisosIA({ onAbrir }) {
   );
 }
 
-function EngRegras({ cfg, salvar, salvando, showToast }) {
-  const [r, setR] = useState({ prazoMin: cfg.prazoMin, tentativas: cfg.tentativas, limiteAbertos: cfg.limiteAbertos, esperaSeg: cfg.esperaSeg, ritmoPorMin: cfg.ritmoPorMin, pularClientes: cfg.pularClientes, pularEmAtendimentoDias: cfg.pularEmAtendimentoDias });
-  const [h, setH] = useState(JSON.parse(JSON.stringify(cfg.horario)));
-  const [aviso, setAviso] = useState({ ...cfg.aviso });
-  const [vends, setVends] = useState([]);
-  const [numeros, setNumeros] = useState([]);
-  useEffect(() => { api.engVendedores().then(setVends).catch(() => {}); api.ofNumeros().then(setNumeros).catch(() => {}); }, []);
-  const DIAS_LB = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
-  const num = (k, v) => setR({ ...r, [k]: v === "" ? "" : Number(v) });
-  async function salvarFone(v, tel) {
-    try { await api.engSalvarVendedor(v.id, { telefoneAviso: tel }); setVends((l) => l.map((x) => (x.id === v.id ? { ...x, telefoneAviso: tel.replace(/\D/g, "") } : x))); showToast("✓ WhatsApp de " + v.nome.split(" ")[0] + " salvo"); }
-    catch (e) { showToast(e.message); }
-  }
-  return (
-    <div className="eng-grid2">
-      <div className="panel eng-form">
-        <div className="panel-h"><h3>Passagem pro vendedor</h3></div>
-        <div className="eng-linha3">
-          <div className="eng-campo"><label>Prazo pra responder (min)</label><input className="input" type="number" min={1} value={r.prazoMin} onChange={(e) => num("prazoMin", e.target.value)} /></div>
-          <div className="eng-campo"><label>Tentativas antes de avisar o gestor</label><input className="input" type="number" min={1} max={10} value={r.tentativas} onChange={(e) => num("tentativas", e.target.value)} /></div>
-          <div className="eng-campo"><label>Limite de leads abertos por vendedor</label><input className="input" type="number" min={1} value={r.limiteAbertos} onChange={(e) => num("limiteAbertos", e.target.value)} /></div>
-        </div>
-        <div className="eng-linha3">
-          <div className="eng-campo"><label>Espera pra juntar mensagens (seg)</label><input className="input" type="number" min={0} max={60} value={r.esperaSeg} onChange={(e) => num("esperaSeg", e.target.value)} /></div>
-          <div className="eng-campo"><label>Ritmo do disparo com IA (msg/min)</label><input className="input" type="number" min={5} max={600} value={r.ritmoPorMin} onChange={(e) => num("ritmoPorMin", e.target.value)} /></div>
-          <div className="eng-campo"><label>Pular quem falou com vendedor nos últimos (dias)</label><input className="input" type="number" min={0} value={r.pularEmAtendimentoDias} onChange={(e) => num("pularEmAtendimentoDias", e.target.value)} /></div>
-        </div>
-        <label className="eng-check"><input type="checkbox" checked={!!r.pularClientes} onChange={(e) => setR({ ...r, pularClientes: e.target.checked })} /> Não disparar com a IA pra quem já é cliente (tem venda lançada ou está como matriculado)</label>
-        <div className="eng-campo">
-          <label>Horário do time</label>
-          <p className="eng-dica">O vendedor tem o prazo acima pra responder, contando só dentro do horário. Se ele não responder, o lead vai pro próximo da vez. Se o lead chegar fora do horário, ou se o horário acabar antes do prazo (no almoço ou no fim do dia), o lead fica com o vendedor que recebeu.</p>
-          <div className="eng-horario">
-            <div className="eng-dia eng-dia-h"><span /><span>Abre</span><span>Almoço (sai e volta)</span><span>Fecha</span></div>
-            {["1", "2", "3", "4", "5", "6", "0"].map((d) => (
-              <div key={d} className={"eng-dia" + (h[d].on ? "" : " off")}>
-                <label><input type="checkbox" checked={h[d].on} onChange={(e) => setH({ ...h, [d]: { ...h[d], on: e.target.checked } })} /> {DIAS_LB[d]}</label>
-                <input className="input" type="time" aria-label={DIAS_LB[d] + ": abre"} value={h[d].inicio} disabled={!h[d].on} onChange={(e) => setH({ ...h, [d]: { ...h[d], inicio: e.target.value } })} />
-                <div className="eng-almoco">
-                  <span className="eng-almoco-lb">Almoço</span>
-                  <input className="input" type="time" aria-label={DIAS_LB[d] + ": sai pro almoço"} value={h[d].almocoIni || ""} disabled={!h[d].on} onChange={(e) => setH({ ...h, [d]: { ...h[d], almocoIni: e.target.value } })} />
-                  <span>até</span>
-                  <input className="input" type="time" aria-label={DIAS_LB[d] + ": volta do almoço"} value={h[d].almocoFim || ""} disabled={!h[d].on} onChange={(e) => setH({ ...h, [d]: { ...h[d], almocoFim: e.target.value } })} />
-                </div>
-                <input className="input" type="time" aria-label={DIAS_LB[d] + ": fecha"} value={h[d].fim} disabled={!h[d].on} onChange={(e) => setH({ ...h, [d]: { ...h[d], fim: e.target.value } })} />
-              </div>
-            ))}
-          </div>
-        </div>
-        <button type="button" className="btn btn-primary" disabled={salvando} onClick={() => salvar({ ...r, horario: h }, "✓ Regras salvas")}>Salvar regras</button>
-      </div>
-      <div className="panel eng-form">
-        <div className="panel-h"><h3>Aviso no WhatsApp pessoal</h3></div>
-        <p className="eng-explica">Quando a IA passa um lead, o vendedor recebe um aviso no CRM na hora e, se você configurar aqui, também no WhatsApp pessoal dele. O aviso usa um modelo de mensagem de <b>utilidade</b> aprovado pela Meta, com 3 campos: {"{{1}}"} nome do lead, {"{{2}}"} resumo da IA e {"{{3}}"} link pra abrir a conversa.</p>
-        <div className="eng-linha3">
-          <div className="eng-campo"><label>Nome do modelo aprovado</label><input className="input" value={aviso.template} placeholder="ex.: aviso_lead_ia" onChange={(e) => setAviso({ ...aviso, template: e.target.value })} /></div>
-          <div className="eng-campo"><label>Sai por qual número</label>
-            <select className="select" value={aviso.numeroId} onChange={(e) => setAviso({ ...aviso, numeroId: e.target.value })}>
-              <option value="">O mesmo número da conversa</option>
-              {numeros.map((n) => <option key={n.id} value={n.id}>{n.apelido || n.numero}</option>)}
-            </select>
-          </div>
-        </div>
-        <button type="button" className="btn" disabled={salvando} onClick={() => salvar({ aviso }, "✓ Aviso salvo")}>Salvar aviso</button>
-        <div className="eng-vends">
-          <div className="eng-vends-h"><span>Quem recebe agora</span><span>WhatsApp pessoal</span></div>
-          {vends.map((v) => <LinhaVendEng key={v.id} v={v} onSalvar={salvarFone} />)}
-          <p className="eng-nota-rodape">Quem recebe e o peso de cada um continuam em <b>Disparo › Quem recebe os leads</b>.</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-function LinhaVendEng({ v, onSalvar }) {
-  const [tel, setTel] = useState(v.telefoneAviso || "");
-  return (
-    <div className={"eng-vend" + (v.recebendo ? " on" : "")}>
-      <Avatar nome={v.nome} foto={v.foto} size={28} />
-      <div className="eng-vend-nm"><b>{v.nome}</b><span>{v.recebendo ? "recebendo · peso " + v.peso : "desligado"} · {v.abertos} em aberto</span></div>
-      <input className="input" placeholder="DDD + número" value={tel} onChange={(e) => setTel(e.target.value)} onBlur={() => tel.replace(/\D/g, "") !== (v.telefoneAviso || "") && onSalvar(v, tel)} />
-    </div>
-  );
-}
