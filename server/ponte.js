@@ -94,6 +94,8 @@ export function instalarPonte(ctx) {
       const u = (db.users || []).find((x) => x.id === b.vendedorId && podeReceberLeads(x));
       if (!u) return res.status(404).json({ error: "Vendedor não existe aqui" });
       if (!b.numero || !b.numero.phoneNumberId || !b.telefone) return res.status(400).json({ error: "faltou número ou telefone" });
+      // v3.5.6: número de teste (de um CRM de teste) nunca entra aqui
+      if (process.env.PONTE_ACEITA_TESTE !== "1" && !/^\d{6,}$/.test(String(b.numero.phoneNumberId))) return res.status(400).json({ error: "número de teste recusado" });
       const num = numeroPonte(b.numero);
       const numeroProprio = !num.ponte; // a conversa está voltando pra unidade dona do número
       let chat = acharChatTolerante(num.id, b.telefone) || acharOuCriarChat(num.id, String(b.telefone), b.nome || b.telefone);
@@ -148,6 +150,32 @@ export function instalarPonte(ctx) {
       console.error("[ponte] receber:", e.message);
       res.status(500).json({ error: e.message });
     }
+  });
+
+  // v3.5.6: tira o que um CRM de TESTE mandou por engano (número da ponte com phoneNumberId de teste):
+  // a conversa sai da caixa (encerrada, sem dono), os avisos somem, o card do Pipeline criado por ela sai e o número falso é removido
+  app.post("/api/ponte/limpar-testes", soPonte, (req, res) => {
+    const falsos = (db.oficial.numeros || []).filter((n) => n.ponte && !/^\d{6,}$/.test(String(n.phoneNumberId || "")));
+    const idsNum = new Set(falsos.map((n) => n.id));
+    const out = { numeros: falsos.map((n) => n.apelido), conversas: 0, cards: 0, avisos: 0 };
+    const leads = db.oficial.crmLeads || [];
+    for (const ch of Object.values(db.waChats || {})) {
+      if (!ch || !idsNum.has(ch.numeroOficialId)) continue;
+      const leadId = ch.eng && ch.eng.leadId;
+      if (leadId) {
+        const i = leads.findIndex((l) => l && l.id === leadId && String(l.telefone || "").replace(/\D/g, "").slice(-8) === String(ch.numero || "").replace(/\D/g, "").slice(-8) && (l.origem || "") === "Engenharia de Vendas (IA)");
+        if (i >= 0) { leads.splice(i, 1); out.cards++; }
+      }
+      try { const av = eng().cfg().avisos || []; for (let i = av.length - 1; i >= 0; i--) if (av[i].chatId === ch.id) { av.splice(i, 1); out.avisos++; } } catch (_) {}
+      ch.encerrado = true; ch.vendedorId = null; ch.vendedorNome = ""; ch.naoLidas = 0;
+      if (ch.ponte) { ch.ponte.ativo = false; ch.ponte.teste = true; }
+      if (ch.eng) { ch.eng.estado = "transferido"; ch.eng.prazoEm = null; }
+      out.conversas++;
+    }
+    db.oficial.numeros = (db.oficial.numeros || []).filter((n) => !idsNum.has(n.id));
+    salvar();
+    log("limpeza de teste:", JSON.stringify(out));
+    res.json({ ok: true, ...out });
   });
 
   // o prazo passou (ou o gerente mudou): a conversa sai da caixa de quem estava com ela aqui
