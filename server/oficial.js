@@ -6353,7 +6353,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
   let ponte = null;
   const engenharia = instalarEngenharia({
     app, db, salvar, auth, gerenteOnly, acharNumero, enviarTextoOficial, enviarTemplate, mostrarDigitando,
-    vendedoresElegiveis, pesoDe, normalizaTelefone, etapasCRM, garantirCRM, ponte: () => ponte,
+    vendedoresElegiveis, pesoDe, normalizaTelefone, etapasCRM, garantirCRM, ponte: () => ponte, mediaDir: MEDIA_DIR,
     obterVendas: () => (obterVendas ? obterVendas() : (db.vendas || { lista: [], pessoas: [] })),
     kb: () => conhecimento,
   });

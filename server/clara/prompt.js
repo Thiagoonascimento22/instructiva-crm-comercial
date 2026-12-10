@@ -546,7 +546,8 @@ export function mensagemParaClara(m, textoTemplate) {
     else if (ROTULOS_MIDIA.has(texto)) texto = '';
     else if (tipo === 'document' && m.filename && (texto === m.filename || texto === `📄 ${m.filename}`)) texto = '';
   }
-  return { direcao, autor, tipo, conteudo: texto, midia: m.transcricao ? { transcricao: m.transcricao } : null };
+  const foto = m.role === 'them' && tipo === 'image' && m.arquivo ? { arquivo: m.arquivo, mimetype: m.mimetype || 'image/jpeg' } : null;
+  return { direcao, autor, tipo, conteudo: texto, midia: m.transcricao ? { transcricao: m.transcricao } : null, foto };
 }
 
 /**
@@ -564,12 +565,13 @@ export function montarHistorico(mensagens = [], { maxHistorico = AGENTE_PADRAO.m
     const papel = m.direcao === 'entrada' ? 'lead' : 'ia';
     let texto = m.conteudo || '';
     if (m.tipo === 'audio') texto = m.midia?.transcricao ? `[áudio] ${m.midia.transcricao}` : '[enviou um áudio que não pôde ser transcrito]';
+    else if (m.foto) texto = `[o contato mandou uma foto${texto ? ` com a legenda: ${texto}` : ''} (a imagem vai junto: olhe e comente o que vê)]`;
     else if (m.tipo !== 'text' && m.tipo !== 'template') texto = `[${m.tipo}${texto ? `: ${texto}` : ''}]`;
     if (m.autor === 'humano') texto = `(equipe humana) ${texto}`;
     if (!texto.trim()) continue;
     const ultimo = turnos[turnos.length - 1];
-    if (ultimo && ultimo.papel === papel) ultimo.texto += `\n${texto}`;
-    else turnos.push({ papel, texto });
+    if (ultimo && ultimo.papel === papel) { ultimo.texto += `\n${texto}`; if (m.foto) (ultimo.fotos = ultimo.fotos || []).push(m.foto); }
+    else turnos.push(m.foto ? { papel, texto, fotos: [m.foto] } : { papel, texto });
   }
   if (turnos[0]?.papel === 'ia') turnos.unshift({ papel: 'lead', texto: '[a conversa foi iniciada pela empresa]' });
   return turnos;

@@ -15,6 +15,8 @@
      com_vendedor→ passado pro vendedor
      sem_interesse | saiu (pediu pra sair)
    ============================================================ */
+import fs from "fs";
+import path from "path";
 import { conversar, extrair, escrever, MODELOS, MODELO_PADRAO_CONVERSA, MODELO_PADRAO_LEITURA, ErroIA, infoModelo, listaModelos, registrarExtras, PROVEDORES, catalogoOpenRouter, testarModelo } from "./ia/provedores.js";
 // v3.2: o cérebro é o da Clara (treinamento, prompt, ferramentas, funil), ligado aos vendedores do CRM
 import { promptFixo, promptContexto, definicoesFerramentas, montarHistorico, limparResposta, dividirResposta, atrasoDigitacao, CONFIG_PADRAO, AGENTE_PADRAO, normalizarConfig, prepararEtapas, passagemSilenciosa } from "./clara/prompt.js";
@@ -487,7 +489,34 @@ export function instalarEngenharia(ctx) {
     // v3.5.3: cada disparo é uma conversa nova também pra IA: ela só lê o que veio depois desse disparo
     const desde = chat.eng && chat.eng.disparadoEm ? chat.eng.disparadoEm - 2000 : 0;
     const msgs = desde ? (chat.mensagens || []).filter((m) => (m.ts || 0) >= desde) : chat.mensagens || [];
-    return montarHistorico(msgs, { maxHistorico: (ag && ag.max_historico) || 30, textoTemplate: () => (camp && camp.textoDisparo) || null });
+    return comFotos(montarHistorico(msgs, { maxHistorico: (ag && ag.max_historico) || 30, textoTemplate: () => (camp && camp.textoDisparo) || null }));
+  }
+  // v3.5.5: a IA vê as últimas 3 fotos que o lead mandou nessa conversa (lidas do volume, em resolução baixa)
+  function comFotos(turnosH) {
+    let restam = 3;
+    for (let i = turnosH.length - 1; i >= 0; i--) {
+      const t = turnosH[i];
+      if (!t.fotos) continue;
+      const imgs = [];
+      for (const f of t.fotos.slice().reverse()) {
+        if (restam <= 0) break;
+        try {
+          const arq = path.join(ctx.mediaDir || "", path.basename(String(f.arquivo || "")));
+          if (!ctx.mediaDir || !fs.existsSync(arq)) continue;
+          const buf = fs.readFileSync(arq);
+          if (buf.length > 3.5 * 1024 * 1024) continue; // grande demais: fica só o aviso de que veio uma foto
+          let mime = String(f.mimetype || "image/jpeg").toLowerCase().split(";")[0];
+          if (mime === "image/jpg") mime = "image/jpeg";
+          if (!/^image\/(jpeg|png|webp|gif)$/.test(mime)) continue;
+          imgs.unshift({ mime, base64: buf.toString("base64") });
+          restam--;
+        } catch (_) {}
+      }
+      if (imgs.length) t.imagens = imgs;
+      delete t.fotos;
+    }
+    for (const t of turnosH) delete t.fotos;
+    return turnosH;
   }
   function emSilencio(ag, ts = Date.now()) {
     const i = ag && ag.silencio_inicio, f = ag && ag.silencio_fim;

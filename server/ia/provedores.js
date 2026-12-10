@@ -69,6 +69,12 @@ function custoUSD(modelo, u) {
 const somaUso = (a, b) => ({ entrada: a.entrada + (b.entrada || 0), cacheLeitura: a.cacheLeitura + (b.cacheLeitura || 0), cacheEscrita: a.cacheEscrita + (b.cacheEscrita || 0), saida: a.saida + (b.saida || 0) });
 const usoZero = () => ({ entrada: 0, cacheLeitura: 0, cacheEscrita: 0, saida: 0 });
 
+// v3.5.5: a IA vê as fotos que o lead mandou (vão junto do texto do turno, em resolução baixa)
+const conteudoOpenAI = (t) => (t.imagens && t.imagens.length ? [{ type: "input_text", text: t.texto }, ...t.imagens.map((i) => ({ type: "input_image", image_url: `data:${i.mime};base64,${i.base64}`, detail: "low" }))] : t.texto);
+const conteudoClaude = (t) => (t.imagens && t.imagens.length ? [{ type: "text", text: t.texto }, ...t.imagens.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mime, data: i.base64 } }))] : t.texto);
+const partesGemini = (t) => [{ text: t.texto }, ...(t.imagens || []).map((i) => ({ inline_data: { mime_type: i.mime, data: i.base64 } }))];
+const conteudoOR = (t) => (t.imagens && t.imagens.length ? [{ type: "text", text: t.texto }, ...t.imagens.map((i) => ({ type: "image_url", image_url: { url: `data:${i.mime};base64,${i.base64}` } }))] : t.texto);
+
 // histórico do CRM -> turnos alternados (junta mensagens seguidas do mesmo lado)
 function turnos(mensagens) {
   const out = [];
@@ -76,9 +82,10 @@ function turnos(mensagens) {
     const papel = m.papel === "lead" ? "lead" : "ia";
     const texto = String(m.texto || "").trim();
     if (!texto) continue;
+    const imgs = papel === "lead" && Array.isArray(m.imagens) ? m.imagens.filter((i) => i && i.base64) : [];
     const ult = out[out.length - 1];
-    if (ult && ult.papel === papel) ult.texto += "\n" + texto;
-    else out.push({ papel, texto });
+    if (ult && ult.papel === papel) { ult.texto += "\n" + texto; if (imgs.length) ult.imagens = [...(ult.imagens || []), ...imgs]; }
+    else out.push(imgs.length ? { papel, texto, imagens: imgs } : { papel, texto });
   }
   // a conversa precisa começar pelo lado do lead
   if (out.length && out[0].papel !== "lead") out.unshift({ papel: "lead", texto: "[a conversa foi iniciada pela escola]" });
@@ -142,7 +149,7 @@ async function conversarClaude({ modelo, sistemaFixo, sistemaContexto, mensagens
     { type: "text", text: sistemaFixo, cache_control: { type: "ephemeral", ttl: "1h" } },
     { type: "text", text: sistemaContexto },
   ];
-  const msgs = turnos(mensagens).map((t) => ({ role: t.papel === "lead" ? "user" : "assistant", content: t.texto }));
+  const msgs = turnos(mensagens).map((t) => ({ role: t.papel === "lead" ? "user" : "assistant", content: t.papel === "lead" ? conteudoClaude(t) : t.texto }));
   if (!msgs.length || msgs[msgs.length - 1].role !== "user") throw new ErroIA("não há mensagem nova do lead pra responder", { provedor: "claude" });
   let uso = usoZero(), texto = "", ultimoTexto = "";
   const acoes = [];
@@ -216,7 +223,7 @@ const ferramentaOpenAI = (f) => ({ type: "function", name: f.nome, description: 
 async function conversarOpenAI({ modelo, sistemaFixo, sistemaContexto, mensagens, ferramentas, executar, maxRodadas, chaves }) {
   const tools = ferramentas.map(ferramentaOpenAI);
   let input = [{ role: "developer", content: sistemaFixo }];
-  for (const t of turnos(mensagens)) input.push({ role: t.papel === "lead" ? "user" : "assistant", content: t.texto });
+  for (const t of turnos(mensagens)) input.push({ role: t.papel === "lead" ? "user" : "assistant", content: t.papel === "lead" ? conteudoOpenAI(t) : t.texto });
   input.push({ role: "developer", content: sistemaContexto }); // contexto no fim: o começo fica igual e entra no cache
   let uso = usoZero(), texto = "", ultimoTexto = "";
   const acoes = [];
@@ -285,7 +292,7 @@ function usoGemini(u) {
 }
 async function conversarGemini({ modelo, sistemaFixo, sistemaContexto, mensagens, ferramentas, executar, maxRodadas, chaves }) {
   const tools = [{ functionDeclarations: ferramentas.map((f) => ({ name: f.nome, description: f.descricao, parameters: esquemaGemini(f.parametros) })) }];
-  const contents = turnos(mensagens).map((t) => ({ role: t.papel === "lead" ? "user" : "model", parts: [{ text: t.texto }] }));
+  const contents = turnos(mensagens).map((t) => ({ role: t.papel === "lead" ? "user" : "model", parts: t.papel === "lead" ? partesGemini(t) : [{ text: t.texto }] }));
   let uso = usoZero(), texto = "", ultimoTexto = "";
   const acoes = [];
   for (let rodada = 0; rodada < maxRodadas; rodada++) {
@@ -350,7 +357,7 @@ const ferramentaOR = (f) => ({ type: "function", function: { name: f.nome, descr
 async function conversarOpenRouter({ modelo, sistemaFixo, sistemaContexto, mensagens, ferramentas, executar, maxRodadas, chaves }) {
   const tools = ferramentas.map(ferramentaOR);
   const msgs = [{ role: "system", content: sistemaFixo + "\n\n" + sistemaContexto }];
-  for (const t of turnos(mensagens)) msgs.push({ role: t.papel === "lead" ? "user" : "assistant", content: t.texto });
+  for (const t of turnos(mensagens)) msgs.push({ role: t.papel === "lead" ? "user" : "assistant", content: t.papel === "lead" ? conteudoOR(t) : t.texto });
   let uso = usoZero(), texto = "", ultimoTexto = "";
   const acoes = [];
   for (let rodada = 0; rodada < maxRodadas; rodada++) {
