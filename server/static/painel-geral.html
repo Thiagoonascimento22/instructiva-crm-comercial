@@ -488,6 +488,33 @@ body.emp-juntas .aur.cursos, body.emp-juntas .aur.academy { opacity: .7; }
 .jt-split { position: absolute; left: 32px; right: 32px; bottom: 22px; font-size: 17px; color: var(--ink3); border-top: 1px solid var(--line); padding-top: 10px; }
 .jt-split span { display: flex; align-items: center; white-space: nowrap; padding: 4px 0; }
 .tile .jt-split span b { margin-left: auto; }
+/* v3.7.1: venda por dia das duas empresas somadas (pedido do Celso) */
+.dd-pn { left: 0; top: 0; width: 1808px; height: 800px; padding: 34px 44px; }
+.dd-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
+.dd-tit b { display: block; font-size: 32px; font-weight: 600; letter-spacing: -.02em; line-height: 1.15; color: var(--ink); margin-top: 16px; }
+.dd-tit span { display: block; font-size: 18px; color: var(--ink3); margin-top: 8px; }
+.dd-ests { display: flex; gap: 14px; }
+.dd-est { width: 262px; padding: 16px 20px 14px; border-radius: 20px; background: rgba(255,255,255,.035); border: 1px solid var(--line); }
+.dd-est small { display: block; font-size: 13px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--ink3); }
+.dd-est b { display: block; font-size: 36px; font-weight: 600; letter-spacing: -.03em; line-height: 1.1; margin-top: 6px; white-space: nowrap; color: var(--ink); }
+.dd-est span { display: block; font-size: 15px; color: var(--ink3); margin-top: 4px; white-space: nowrap; }
+.dd-est.on { border-color: rgba(246,196,83,.42); background: rgba(246,196,83,.08); }
+.dd-est.on b { color: var(--gold2); }
+.dd-graf { position: absolute; left: 44px; top: 206px; }
+.dd-tr { fill: rgba(255,255,255,.045); }
+.dd-b { fill: url(#ddG); }
+.dd-b.on { fill: url(#ddH); filter: drop-shadow(0 0 16px rgba(246,196,83,.55)); }
+.palco.entrando .dd-b { transform-box: fill-box; transform-origin: 50% 100%; animation: cresceY 1.2s cubic-bezier(.16,.84,.24,1) both; }
+.dd-v { font-size: 20px; font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: #0c0e13; stroke-width: 6px; stroke-linejoin: round; }
+.dd-v.on { font-size: 24px; fill: var(--gold2); }
+.dd-v.zero { fill: var(--ink4); font-weight: 500; }
+.dd-d { font-size: 20px; font-weight: 600; fill: var(--ink2); }
+.dd-s { font-size: 14px; fill: var(--ink3); }
+.dd-d.fds, .dd-s.fds, .dd-d.fut, .dd-s.fut { fill: var(--ink4); }
+.dd-d.on, .dd-s.on { fill: var(--gold2); font-weight: 700; }
+.dd-base { stroke: rgba(255,255,255,.16); stroke-width: 2; }
+.dd-med { stroke: rgba(255,255,255,.6); stroke-width: 2; stroke-dasharray: 9 8; }
+.dd-med-t { font-size: 18px; font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: #0c0e13; stroke-width: 9px; stroke-linejoin: round; }
 .jt-split i { width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; display: inline-block; }
 .tile .jt-split b { display: inline; font-size: 19px; font-weight: 600; letter-spacing: 0; line-height: inherit; margin: 0 0 0 6px; color: var(--ink); }
 </style>
@@ -599,7 +626,7 @@ if (LEVE) document.documentElement.className += " leve";
 // ?so=cursos (ou toledo) / ?so=academy (ou jesuitas): TV mostra só uma empresa
 // v2.11: o link de sempre (/painel-geral, a TV de Toledo) mostra só a Instructiva Cursos;
 // /tv-academy mostra só a Instructiva Academy; /tv-todas (ou ?so=todas) alterna as duas.
-// Em todos, a última tela da volta é "As duas empresas juntas".
+// Em todos, a volta termina com "As duas empresas juntas" e "Venda por dia das duas empresas" (v3.7.1).
 var ATIVAS = (function () {
   var s = String(Q.get("so") || "").toLowerCase() + " " + String(location.pathname || "").toLowerCase();
   if (/todas|ambas|duas/.test(s)) return [0, 1];
@@ -913,11 +940,14 @@ function montarPaginas() {
     });
   });
   // v2.11: no fim de cada volta, as duas empresas juntas numa tela só (pra todo mundo ver)
-  if (ok(DADOS[0]) && ok(DADOS[1])) pgs.push({ emp: "juntas", tipo: "juntas", eb: "Cursos + Academy", tit: "As duas empresas juntas", dur: 20000 });
+  if (ok(DADOS[0]) && ok(DADOS[1])) {
+    pgs.push({ emp: "juntas", tipo: "juntas", eb: "Cursos + Academy", tit: "As duas empresas juntas", dur: 20000 });
+    pgs.push({ emp: "juntas", tipo: "juntasdia", eb: "Cursos + Academy · dia a dia", tit: "Venda por dia das duas empresas", dur: 22000 });
+  }
   return pgs;
 }
 function telaHtml(p) {
-  if (p.tipo === "juntas") return ok(DADOS[0]) && ok(DADOS[1]) ? pagJuntas() : '<section class="pg"><div class="carregando"><i></i>Reconectando…</div></section>';
+  if (p.emp === "juntas") return !(ok(DADOS[0]) && ok(DADOS[1])) ? '<section class="pg"><div class="carregando"><i></i>Reconectando…</div></section>' : p.tipo === "juntasdia" ? pagJuntasDia() : pagJuntas();
   var i = p.emp, d = DADOS[i];
   if (!ok(d)) return '<section class="pg"><div class="carregando"><i></i>Reconectando com ' + esc(EMP[i].nome) + '…</div></section>';
   return p.tipo === "abre" ? pagAbre(i, d)
@@ -1391,6 +1421,76 @@ function pagJuntas() {
       '<div class="jt-split"><span><i style="background:' + EMP[0].cor + '"></i>Cursos <b class="tab">' + f(z[3]) + '</b></span><span><i style="background:' + EMP[1].cor + '"></i>Academy <b class="tab">' + f(z[4]) + '</b></span></div></div>';
   }).join("");
   return '<section class="pg juntas">' + h + '</section>';
+}
+/* ---------- As duas empresas juntas · venda por dia (v3.7.1, pedido do Celso) ----------
+   Uma barra por dia do mês com Cursos + Academy somadas, o valor em cima de cada barra,
+   hoje em destaque e a linha da média por dia (dias fechados) pra ver se está melhorando ou piorando. */
+function fK(n) {
+  var v = num(n);
+  if (v >= 1e6) return (v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "mi";
+  if (v >= 1e4) return Math.round(v / 1e3) + "k";
+  if (v >= 1e3) return (v / 1e3).toLocaleString("pt-BR", { maximumFractionDigits: 1 }) + "k";
+  return String(Math.round(v));
+}
+function pagJuntasDia() {
+  var a = DADOS[0], b = DADOS[1];
+  var dias = num(a.diasNoMes) || 30, hoje = Math.max(1, Math.min(dias, num(a.diaHoje) || 1));
+  var tot = [], qd = [], k;
+  for (k = 0; k < dias; k++) { tot.push(0); qd.push(0); }
+  [a, b].forEach(function (d) {
+    (d.porDia || []).forEach(function (x) { var j = num(x.dia) - 1; if (j >= 0 && j < dias) { tot[j] += num(x.valor); qd[j] += num(x.qtd); } });
+  });
+  var soma = 0, somaF = 0, qtdMes = 0, melhor = 0, melhorDia = 0;
+  for (k = 0; k < hoje; k++) {
+    soma += tot[k]; qtdMes += qd[k];
+    if (k < hoje - 1) somaF += tot[k];
+    if (tot[k] > melhor) { melhor = tot[k]; melhorDia = k + 1; }
+  }
+  var media = hoje > 1 ? somaF / (hoje - 1) : 0;   // só dias fechados: hoje ainda está acontecendo
+  var dMelhor = melhorDia ? dataDe(a.mes, melhorDia) : null;
+  var est = [
+    ["Vendido no mês", rs(soma), pl(qtdMes, "venda"), false],
+    ["Média por dia", rs(media), hoje > 1 ? "do dia 1 ao dia " + (hoje - 1) : "conta a partir de amanhã", false],
+    ["Melhor dia", rs(melhor), dMelhor ? ddmm(dMelhor) + " · " + DSEM_LONGO[dMelhor.getDay()] : "nenhuma venda ainda", false],
+    ["Hoje", rs(tot[hoje - 1]), pl(qd[hoje - 1], "venda") + " até agora", true]
+  ];
+  var h = '<div class="pn brilho ani dd-pn"><div class="dd-top">' +
+    '<div class="dd-tit"><div class="eb ouro">' + ic("calendario") + 'Instructiva · ' + nomeMes(a.mes) + '</div>' +
+    '<b>Cada barra é um dia do mês</b><span>Cursos + Academy somadas · valores em mil reais (k)</span></div>' +
+    '<div class="dd-ests">' + est.map(function (z) {
+      return '<div class="dd-est' + (z[3] ? " on" : "") + '"><small>' + z[0] + '</small><b class="tab">' + z[1] + '</b><span>' + z[2] + '</span></div>';
+    }).join("") + '</div></div>';
+  // gráfico de barras
+  var W = 1720, H = 560, L = 6, R = 6, T = 44, B = 70, base = H - B, alto = H - T - B;
+  var slot = (W - L - R) / dias, bw = Math.min(40, slot * 0.64), maxV = Math.max(melhor, media, 1) * 1.08;
+  var g = '<svg class="graf" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '"><defs>' +
+    '<linearGradient id="ddG" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#b8860f"/><stop offset="1" stop-color="#f6c453"/></linearGradient>' +
+    '<linearGradient id="ddH" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#f6c453"/><stop offset="1" stop-color="#fff1c4"/></linearGradient></defs>';
+  var barras = "", numeros = "", dias_ = "";
+  for (k = 0; k < dias; k++) {
+    var dia = k + 1, cx = L + slot * (k + .5), x0 = cx - bw / 2, v = tot[k], fut = dia > hoje, on = dia === hoje;
+    var dt = dataDe(a.mes, dia), fds = dt.getDay() === 0 || dt.getDay() === 6;
+    var cls = (on ? " on" : "") + (fds ? " fds" : "") + (fut ? " fut" : "");
+    barras += '<rect class="dd-tr" x="' + x0.toFixed(1) + '" y="' + T + '" width="' + bw.toFixed(1) + '" height="' + alto + '" rx="' + (bw / 2).toFixed(1) + '"/>';
+    if (!fut) {
+      var hb = v > 0 ? Math.max(12, v / maxV * alto) : 0;
+      if (hb > 0) barras += '<rect class="dd-b' + (on ? " on" : "") + '" style="animation-delay:' + (k * 30) + 'ms" x="' + x0.toFixed(1) + '" y="' + (base - hb).toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + hb.toFixed(1) + '" rx="' + Math.min(bw / 2, hb / 2).toFixed(1) + '"/>';
+      numeros += '<text class="dd-v' + (on ? " on" : "") + (v > 0 ? "" : " zero") + '" x="' + cx.toFixed(1) + '" y="' + (base - hb - 12).toFixed(1) + '" text-anchor="middle">' + fK(v) + '</text>';
+    }
+    dias_ += '<text class="dd-d' + cls + '" x="' + cx.toFixed(1) + '" y="' + (base + 32) + '" text-anchor="middle">' + dia + '</text>' +
+      '<text class="dd-s' + cls + '" x="' + cx.toFixed(1) + '" y="' + (base + 56) + '" text-anchor="middle">' + (on ? "hoje" : DSEM[dt.getDay()]) + '</text>';
+  }
+  // ordem: barras → linha da média → números (a linha nunca passa por cima de um valor)
+  g += barras + '<line class="dd-base" x1="' + L + '" x2="' + (W - R) + '" y1="' + base + '" y2="' + base + '"/>';
+  if (media > 0) {
+    var ym = (base - media / maxV * alto).toFixed(1);
+    g += '<line class="dd-med" x1="' + L + '" x2="' + (W - R) + '" y1="' + ym + '" y2="' + ym + '"/>' +
+      // legenda acima do gráfico, fora das barras
+      '<line class="dd-med" x1="' + (W - R - 44) + '" x2="' + (W - R) + '" y1="14" y2="14"/>' +
+      '<text class="dd-med-t" x="' + (W - R - 56) + '" y="20" text-anchor="end">média de ' + rsK(media) + ' por dia</text>';
+  }
+  g += numeros + dias_ + '</svg>';
+  return '<section class="pg juntasdia">' + h + '<div class="dd-graf">' + g + '</div></div></section>';
 }
 function itensFaixaJuntas() {
   var a = DADOS[0], b = DADOS[1], it = [];
@@ -1957,8 +2057,8 @@ function desenharCaps() {
       else segs += '<i' + (i === atual && j < idx ? ' class="feito"' : '') + '></i>';
     });
     return tem ? '<div class="cap' + (i === atual ? " on" : "") + '"><span>' + EMP[i].marca.toLowerCase() + '</span><div class="segs">' + segs + '</div></div>' : '';
-  }).join("") + (paginas.some(function (p) { return p.tipo === "juntas"; }) ? '<div class="cap' + (atual === "juntas" ? " on" : "") + '"><span>juntas</span><div class="segs">' +
-    paginas.map(function (p, j) { return p.tipo !== "juntas" ? "" : j === idx ? '<i class="ag"><u style="animation-duration:' + durPag(p) + 'ms;animation-delay:-' + passou() + 'ms"></u></i>' : '<i></i>'; }).join("") + '</div></div>' : '');
+  }).join("") + (paginas.some(function (p) { return p.emp === "juntas"; }) ? '<div class="cap' + (atual === "juntas" ? " on" : "") + '"><span>juntas</span><div class="segs">' +
+    paginas.map(function (p, j) { return p.emp !== "juntas" ? "" : j === idx ? '<i class="ag"><u style="animation-duration:' + durPag(p) + 'ms;animation-delay:-' + passou() + 'ms"></u></i>' : '<i></i>'; }).join("") + '</div></div>' : '');
 }
 function render(entrando) {
   var p = paginas[idx];

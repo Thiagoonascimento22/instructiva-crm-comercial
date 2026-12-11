@@ -81,6 +81,11 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
   existe `META_APP_SECRET` (Meta › app › Configurações › Básico › Chave secreta do app): primeiro só confere e anota
   (`GET /api/oficial/webhook-assinatura`), sem barrar nada; com `META_ASSINATURA_OBRIGATORIA=1` passa a recusar o que não
   bate. O repasse de Jesuítas pra Toledo leva a mensagem original e a assinatura junto, então confere nas duas.
+- **TV: venda por dia das duas empresas** (v3.7.1, pedido do Celso): no fim da volta do painel da TV (`/painel-geral`,
+  `/tv-academy` e `/tv-todas`), depois de "As duas empresas juntas", entra a tela "Venda por dia das duas empresas":
+  uma barra por dia do mês com Cursos + Academy somadas, o valor em cima de cada barra (k = mil reais), hoje em
+  destaque, a linha da média por dia (dias fechados) e os cartões Vendido no mês / Média por dia / Melhor dia / Hoje.
+  Pra deixar a TV parada nela: `?tela=juntasdia&fixa=1`.
 - **Cérebro da IA** (Treinar a IA › Cérebro da IA): o cérebro de cada IA (salvo com o treinamento) e o das análises.
   Chaves: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (variável ou
   colada na tela). O OpenRouter dá acesso a DeepSeek, Grok, Qwen, Mistral, Llama etc. com uma chave só.
