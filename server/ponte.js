@@ -337,5 +337,5 @@ export function instalarPonte(ctx) {
   });
 
   if (ativa()) log(`LIGADA nesta unidade (${UNIDADE || "?"}) ⇄ ${nomeOutra}`);
-  return { ativa, ehRemoto, remotosElegiveis, abertosRemoto, enviarLead, retirar, noEnvioVendedor, filtroEntrada, sincronizar, nomeOutra, transferir, iaAqui, daUnidadeDaIA, traduzirDistribuicao };
+  return { chaveOk, ativa, ehRemoto, remotosElegiveis, abertosRemoto, enviarLead, retirar, noEnvioVendedor, filtroEntrada, sincronizar, nomeOutra, transferir, iaAqui, daUnidadeDaIA, traduzirDistribuicao };
 }

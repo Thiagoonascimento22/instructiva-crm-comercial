@@ -86,6 +86,11 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
   uma barra por dia do mês com Cursos + Academy somadas, o valor em cima de cada barra (k = mil reais), hoje em
   destaque, a linha da média por dia (dias fechados) e os cartões Vendido no mês / Média por dia / Melhor dia / Hoje.
   Pra deixar a TV parada nela: `?tela=juntasdia&fixa=1`.
+- **Zerar um número sem perder nada** (v3.7.2, manutenção): `POST /api/manutencao/arquivar-numero` tira do CRM as
+  conversas de um número (as da IA e da ponte ficam) e guarda uma cópia em `/data/arquivo-conversas-<final>-<data>.json`;
+  pode deixar o número sem dono (`semDono`) e trocar o nome (`apelido`). Sem `confirmar` só mostra o que faria; com
+  disparo rodando ou agendado no número, recusa. `POST /api/manutencao/restaurar-numero {arquivo, devolverNumero}`
+  traz tudo de volta. As duas rotas só respondem com a chave da ponte (`x-ponte-chave`); sem chamar, nada muda.
 - **Cérebro da IA** (Treinar a IA › Cérebro da IA): o cérebro de cada IA (salvo com o treinamento) e o das análises.
   Chaves: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (variável ou
   colada na tela). O OpenRouter dá acesso a DeepSeek, Grok, Qwen, Mistral, Llama etc. com uma chave só.

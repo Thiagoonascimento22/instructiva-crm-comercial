@@ -15,6 +15,7 @@ import { createRequire } from "module";
 import { decidirResponsavel, mesclarDados, registrarCaptacao } from "./leadRecorrente.js";
 import { instalarEngenharia, ESTADOS_IA } from "./engenharia.js";
 import { instalarPonte } from "./ponte.js";
+import { instalarArquivoNumero } from "./arquivo-numero.js";
 // v3.2: a Clara dentro do CRM (base de conhecimento + rotas das telas dela)
 import { instalarConhecimento } from "./clara/conhecimento.js";
 import { instalarRotasClara } from "./clara/rotas.js";
@@ -6381,6 +6382,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     kb: () => conhecimento,
   });
   ponte = instalarPonte({ app, db, salvar, auth, gerenteOnly, podeReceberLeads, pesoDe, acharNumero, acharChatTolerante, acharOuCriarChat, eng: () => engenharia });
+  instalarArquivoNumero({ app, db, salvar, dataDir: path.dirname(MEDIA_DIR), chaveOk: (req) => ponte.chaveOk(req) });
   conhecimento = instalarConhecimento({ app, auth, gerenteOnly, dataDir: path.dirname(MEDIA_DIR), chaves: () => engenharia.chaves(), db, salvar });
   instalarRotasClara({ app, db, salvar, auth, gerenteOnly, podeVerVend, eng: engenharia, kb: conhecimento, vendas: vendasMod, ESTADOS_IA });
 
