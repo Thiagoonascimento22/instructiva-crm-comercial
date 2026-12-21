@@ -91,6 +91,9 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
   pode deixar o número sem dono (`semDono`) e trocar o nome (`apelido`). Sem `confirmar` só mostra o que faria; com
   disparo rodando ou agendado no número, recusa. `POST /api/manutencao/restaurar-numero {arquivo, devolverNumero}`
   traz tudo de volta. As duas rotas só respondem com a chave da ponte (`x-ponte-chave`); sem chamar, nada muda.
+- **Nome igual em todo lugar** (v3.7.3): mudar o nome de alguém em Configurações › Equipe & Acessos (ou o próprio nome)
+  muda junto no painel, na TV e nas vendas, inclusive nas antigas. O nome antigo vira apelido: venda que chegar de fora
+  com ele cai na mesma pessoa. Pra mostrar um nome diferente só no painel: Vendas › Gerenciar › Equipe & metas.
 - **Cérebro da IA** (Treinar a IA › Cérebro da IA): o cérebro de cada IA (salvo com o treinamento) e o das análises.
   Chaves: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (variável ou
   colada na tela). O OpenRouter dá acesso a DeepSeek, Grok, Qwen, Mistral, Llama etc. com uma chave só.

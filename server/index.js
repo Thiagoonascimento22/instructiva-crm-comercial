@@ -54,7 +54,7 @@ app.use((req, res, next) => {
 // Versão do sistema — pra CONFIRMAR qual código está no ar (abra /api/versao no navegador).
 // Se aqui aparecer a versão nova mas o bug continuar, o problema é outro; se aparecer
 // uma versão antiga (ou 404), o deploy não subiu de verdade.
-const VERSAO_SISTEMA = "v3.7.2-zerar-numero";
+const VERSAO_SISTEMA = "v3.7.3-nome-nas-vendas";
 const SENHAS_EMBARALHADAS = process.env.SENHAS_EMBARALHADAS === "1"; // v3.7: interruptor por unidade
 
 // v3.0: armazém em Postgres (liga por unidade com ARMAZENAMENTO=postgres + DATABASE_URL).
@@ -953,9 +953,16 @@ app.put("/api/modulos", auth, donoOnly, (req, res) => {
   res.json({ ok: true, modulos: db.modulos });
 });
 
+// v3.7.3: o painel, a TV e as vendas usam o cadastro de pessoas das vendas: o nome vai junto
+function nomeNasVendas(u, nomeAntigo) {
+  if (u.nome === nomeAntigo) return;
+  try { moduloVendas.acompanharNomeDoUser(u, nomeAntigo); } catch (e) { console.error("[vendas] nome não acompanhou:", e.message); }
+}
 app.put("/api/me", auth, (req, res) => {
   const { nome, senha, foto } = req.body || {};
+  const nomeAntigo = req.user.nome;
   if (nome && nome.trim()) req.user.nome = nome.trim();
+  nomeNasVendas(req.user, nomeAntigo);
   if (senha && senha.length >= 3) req.user.senha = guardarSenha(senha);
   if (foto !== undefined) {
     if (!foto) req.user.foto = "";
@@ -1013,6 +1020,7 @@ app.put("/api/users/:id", auth, gerenteOnly, (req, res) => {
   const u = db.users.find((x) => x.id === req.params.id);
   if (!u) return res.status(404).json({ error: "Usuário não encontrado" });
   const { nome, login, senha, role, meta, ativo, podeResponder, foto } = req.body || {};
+  const nomeAntigo = u.nome;
   if (nome && nome.trim()) u.nome = nome.trim();
   // o gerente pode colocar/trocar a foto de qualquer pessoa da equipe
   if (foto !== undefined) {
@@ -1038,6 +1046,7 @@ app.put("/api/users/:id", auth, gerenteOnly, (req, res) => {
     // só aceita IDs de vendedores existentes, e nunca ele mesmo
     u.lideradosIds = arr.filter((id) => id && id !== u.id && db.users.some((x) => x.id === id && x.role === "vendedor"));
   }
+  nomeNasVendas(u, nomeAntigo);
   saveSoon();
   res.json(semSenha(u));
 });

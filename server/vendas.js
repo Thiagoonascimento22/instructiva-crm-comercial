@@ -161,8 +161,32 @@ export function instalarVendas({ app, getDb, saveDB, saveSoon, proximoId, auth, 
       nome: String(u.nome || "Sem nome").trim().slice(0, 60),
       grupo: "", metaMensal: 0, userId: u.id, ativo: true, criadoEm: Date.now(),
     };
+    delete db.vendas.apelidos[chaveNome(p.nome)]; // esse nome agora é de uma pessoa de verdade
     db.vendas.pessoas.push(p); salvar();
     return p;
+  }
+  /* v3.7.3: trocar o nome da pessoa do painel. O nome antigo vira apelido dela: se outro
+     sistema ainda mandar venda com o nome antigo, cai na pessoa certa em vez de criar outra. */
+  function renomearPessoa(p, nome) {
+    const novo = String(nome || "").trim().slice(0, 60);
+    if (!novo || novo === p.nome) return false;
+    const antigo = chaveNome(p.nome);
+    p.nome = novo;
+    const outraComEsseNome = db.vendas.pessoas.some((x) => x.id !== p.id && chaveNome(x.nome) === antigo);
+    if (antigo && antigo !== chaveNome(novo) && !outraComEsseNome && !db.vendas.apelidos[antigo]) db.vendas.apelidos[antigo] = p.id;
+    return true;
+  }
+  /* v3.7.3: mudou o nome do usuário em Configurações → muda junto no painel, na TV e nas vendas. */
+  function acompanharNomeDoUser(u, nomeAntigo) {
+    garantir();
+    const k = chaveNome(nomeAntigo);
+    const p = db.vendas.pessoas.find((x) => x.userId === u.id)
+      || db.vendas.pessoas.find((x) => !x.userId && k && chaveNome(x.nome) === k);
+    if (!p) return false;
+    p.userId = u.id;
+    const mudou = renomearPessoa(p, u.nome);
+    salvar();
+    return mudou;
   }
   const ehVend = (u) => u && u.role === "vendedor";
   // pessoaIds que o usuário enxerga nas vendas:
@@ -545,6 +569,7 @@ export function instalarVendas({ app, getDb, saveDB, saveSoon, proximoId, auth, 
       ativo: true,
       criadoEm: Date.now(),
     };
+    delete db.vendas.apelidos[chaveNome(nome)]; // esse nome agora é de uma pessoa de verdade
     db.vendas.pessoas.push(p);
     salvar();
     res.json({ ok: true, pessoa: pessoaPublica(p) });
@@ -555,7 +580,7 @@ export function instalarVendas({ app, getDb, saveDB, saveSoon, proximoId, auth, 
     const p = db.vendas.pessoas.find((x) => x.id === req.params.id);
     if (!p) return res.status(404).json({ error: "Pessoa não encontrada" });
     const b = req.body || {};
-    if (b.nome !== undefined && String(b.nome).trim()) p.nome = String(b.nome).trim().slice(0, 60);
+    if (b.nome !== undefined) renomearPessoa(p, b.nome);
     if (b.grupo !== undefined) p.grupo = String(b.grupo).trim().slice(0, 40);
     if (b.metaMensal !== undefined) p.metaMensal = num(b.metaMensal);
     if (b.userId !== undefined) p.userId = b.userId || null;
@@ -621,7 +646,7 @@ export function instalarVendas({ app, getDb, saveDB, saveSoon, proximoId, auth, 
     const mapa = {};
     for (const v of lista) {
       const k = v.pessoaId || "sem";
-      if (!mapa[k]) mapa[k] = { pessoaId: k, nome: v.pessoaNome || "—", qtd: 0, receita: 0 };
+      if (!mapa[k]) mapa[k] = { pessoaId: k, nome: (db.vendas.pessoas.find((p) => p.id === k) || {}).nome || v.pessoaNome || "—", qtd: 0, receita: 0 };
       mapa[k].qtd++;
       mapa[k].receita += Number(v.valor) || 0;
     }
@@ -1585,5 +1610,5 @@ export function instalarVendas({ app, getDb, saveDB, saveSoon, proximoId, auth, 
       return { venda: vendaPublica(v) };
     } catch (e) { return { erro: e.message }; }
   }
-  return { obterVendas: () => carregar(), criarVendaInterna };
+  return { obterVendas: () => carregar(), criarVendaInterna, acompanharNomeDoUser };
 }
