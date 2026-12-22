@@ -4286,6 +4286,44 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     res.json(lista);
   });
 
+  /* v3.8.1: aba IA da Caixa de entrada pra quem vê a IA da outra unidade (chega pela ponte, só leitura).
+     grupo "ia" = com a IA agora (igual à aba IA daqui) · "passados" = a IA passou pro vendedor · "todos". */
+  app.get("/api/ia/caixa", auth, (req, res) => {
+    if (req.user.role !== "gerente") return res.status(403).json({ error: "Só o gerente vê as conversas da IA." });
+    const q = String(req.query.q || "").trim().toLowerCase();
+    const qd = q.replace(/\D/g, "");
+    const grupo = ["ia", "passados", "todos"].includes(String(req.query.grupo)) ? String(req.query.grupo) : "ia";
+    const comIAagora = (c) => ESTADOS_IA.has(c.eng.estado) && c.eng.estado !== "aguardando";
+    const passado = (c) => !!(c.eng.passadoEm || c.eng.estado === "com_vendedor");
+    const conta = { ia: 0, passados: 0, todos: 0 };
+    let lista = [];
+    for (const c of Object.values(db.waChats)) {
+      if (!c.eng || c.encerrado || c.eng.estado === "aguardando" || (c.canal && c.canal !== "oficial")) continue;
+      const agora = comIAagora(c), foi = passado(c);
+      if (agora) conta.ia++;
+      if (foi) conta.passados++;
+      conta.todos++;
+      if (grupo === "ia" ? agora : grupo === "passados" ? foi : true) lista.push(c);
+    }
+    if (q) lista = lista.filter((c) => (c.nome || "").toLowerCase().includes(q) || (qd.length >= 3 && String(c.numero || "").includes(qd)));
+    lista.sort((a, b) => (b.atualizadoEm || 0) - (a.atualizadoEm || 0));
+    const usuariosPorId = new Map((db.users || []).map((u) => [u.id, u]));
+    res.json({
+      conta, grupo, total: lista.length,
+      lista: lista.slice(0, 400).map((c) => {
+        const u = c.mensagens && c.mensagens.length ? c.mensagens[c.mensagens.length - 1] : null;
+        const v = c.vendedorId ? usuariosPorId.get(c.vendedorId) : null;
+        return {
+          id: c.id, nome: c.nome, numero: c.numero, atualizadoEm: c.atualizadoEm || 0, campanha: c.campanha || "",
+          vendedorNome: v ? v.nome : (c.vendedorId ? c.vendedorNome || "" : ""),
+          estado: c.eng.estado, atendido: !!c.eng.primeiraRespostaVendedorEm, erro: !!c.eng.erro,
+          interesse: c.eng.nota ? c.eng.nota.interesse || "" : "",
+          ultima: u ? { role: u.role, content: String(u.content || "").slice(0, 80), ts: u.ts, tipo: u.tipo || undefined, porIA: !!u.porIA } : null,
+        };
+      }),
+    });
+  });
+
   /* ============================================================
      BUSCA NAS MENSAGENS (igual ao WhatsApp) — v2.5
      Procura o texto dentro das conversas que a pessoa pode ver (mesma regra

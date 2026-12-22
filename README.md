@@ -101,6 +101,8 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
   Toledo pela ponte, sem login lá. Ele muda o treino (o que a IA sabe e fala, materiais, cursos, dúvidas), mas não liga ou
   desliga IA, não cria nem apaga IA, não mexe no cérebro, não move lead nem responde cliente: Toledo só aceita dele uma
   lista fechada de ações (o resto volta "só dá pra fazer no CRM de Toledo"). Abrir a conversa não marca como lida.
+  Na Caixa de entrada › aba IA (v3.8.1) ele vê a lista das conversas da IA de Toledo, ao vivo e só leitura:
+  "Com a IA", "Passados" (a IA já passou pro vendedor) e "Todos" (rota `GET /api/ia/caixa`, só gerente).
   Em Toledo os gerentes continuam vendo tudo como antes.
 - **Cérebro da IA** (Treinar a IA › Cérebro da IA): o cérebro de cada IA (salvo com o treinamento) e o das análises.
   Chaves: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (variável ou

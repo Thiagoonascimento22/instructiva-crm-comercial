@@ -193,6 +193,7 @@ export const api = {
       return p.length ? "?" + p.join("&") : "";
     })()),
   ofChatsVersao: () => req("GET", "/api/oficial/chats-versao"),
+  iaCaixa: (q, grupo) => req("GET", "/api/ia/caixa?grupo=" + encodeURIComponent(grupo || "ia") + (q ? "&q=" + encodeURIComponent(q) : "")), // v3.8.1
   // v2.6: agenda + Google Agenda
   agendaConfig: () => req("GET", "/api/agenda/config"),
   agendaSalvarConfig: (dados) => req("PUT", "/api/agenda/config", dados),

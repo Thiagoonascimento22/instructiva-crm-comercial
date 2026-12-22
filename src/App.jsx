@@ -367,8 +367,9 @@ export default function App() {
   const [iaAqui, setIaAqui] = useState(true);
   // v3.8: gerente autorizado pelo dono vê e treina daqui a IA da outra unidade (tudo vai pela ponte)
   const [iaRemota, setIaRemota] = useState(false);
+  const [unidadeIA, setUnidadeIA] = useState("Toledo"); // v3.8.1: onde a IA mora (pra escrever na tela)
   const [conversaIA, setConversaIA] = useState(null);
-  useEffect(() => { api.ondeIA().then((r) => { const v = !(r && r.iaAqui === false); IA_NA_UNIDADE = v; setIaAqui(v); setIaRemota(!v && !!(r && r.iaRemota)); }).catch(() => {}); }, []);
+  useEffect(() => { api.ondeIA().then((r) => { const v = !(r && r.iaAqui === false); IA_NA_UNIDADE = v; setIaAqui(v); setIaRemota(!v && !!(r && r.iaRemota)); if (r && r.unidadeIA) setUnidadeIA(r.unidadeIA); }).catch(() => {}); }, []);
   const telasIA = iaAqui || iaRemota;
   // v3.2: vários pipelines (submenu do Pipeline)
   const [pipelineAtual, setPipelineAtualSt] = useState(() => { try { return localStorage.getItem("instructiva_pipeline") || "principal"; } catch (_) { return "principal"; } });
@@ -665,7 +666,7 @@ export default function App() {
         )}
         <div className={"content" + (view === "whatsapp" ? " cheia" : view === "treinarIA" || view === "funilIA" ? " clara" : "")}>
           {view !== "whatsapp" && <LembreteFoto user={user} setUser={setUser} showToast={showToast} />}
-          {view === "whatsapp" && tela("caixa") && mod("caixa") && <WhatsApp user={user} showToast={showToast} target={waTarget} onTargetUsed={() => setWaTarget(null)} recarregarSol={carregarMinhasSol} onAbrirLead={(isGer || vendPode("crm")) && mod("crm") ? (id) => { setCrmAbrir(id); setView("crm"); } : null} />}
+          {view === "whatsapp" && tela("caixa") && mod("caixa") && <WhatsApp user={user} iaRemota={iaRemota} unidadeIA={unidadeIA} showToast={showToast} target={waTarget} onTargetUsed={() => setWaTarget(null)} recarregarSol={carregarMinhasSol} onAbrirLead={(isGer || vendPode("crm")) && mod("crm") ? (id) => { setCrmAbrir(id); setView("crm"); } : null} />}
           {view === "treinarIA" && isGer && <ClaraFrame key={rotaTreinar} rota={rotaTreinar} onAbrir={abrirDoClara} />}
           {view === "funilIA" && tela("funilIA") && <ClaraFrame rota="/funil" onAbrir={abrirDoClara} />}
           {view === "metricasIA" && isGer && <Suspense fallback={<Carregando />}><MetricasIA showToast={showToast} onCerebro={abrirCerebro} onAbrirConversa={(id) => abrirDoClara("conversa", id)} iaAqui={iaAqui} /></Suspense>}
@@ -938,20 +939,46 @@ function ClaraFrame({ rota, onAbrir }) {
 }
 
 /* v3.8: conversa da IA que mora na outra unidade — só pra ler (chega pela ponte; não marca como lida lá) */
+/* v3.8: bolhas de uma conversa da IA que mora na outra unidade (só leitura; fotos e áudios pela ponte) */
+function MensagensIA({ d, erro, style }) {
+  const boxRef = useRef(null);
+  const n = d && d.mensagens ? d.mensagens.length : 0;
+  const idAtual = d ? d.id : null;
+  useEffect(() => { const b = boxRef.current; if (b) b.scrollTop = b.scrollHeight; }, [idAtual, n]);
+  const hora = (ts) => (ts ? new Date(ts).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
+  const texto = (m) => m.tipo === "ligacao" ? "📞 Ligação" : m.template && !m.content ? "📨 Modelo: " + m.template : (m.content || m.transcricao || "");
+  return (
+    <div className="wa-msgs" ref={boxRef} style={{ flex: 1, minHeight: 0, overflowY: "auto", ...(style || {}) }}>
+      {!d && !erro && <div style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div>}
+      {erro && <div style={{ padding: 24, textAlign: "center", color: "var(--muted)" }}>{erro}</div>}
+      {d && d.mensagens.length === 0 && <div style={{ padding: 24, textAlign: "center", color: "var(--muted)" }}>Essa conversa ainda não tem mensagens.</div>}
+      {d && d.mensagens.map((m, i) => (
+        <div key={i} className={"wa-bubble " + (m.role === "me" ? "me" : "them") + (m.tipo && !["text", "ligacao"].includes(m.tipo) ? " com-midia" : "")}>
+          {m.porIA && m.role === "me" ? <div style={{ fontSize: 11, fontWeight: 700, opacity: 0.75, marginBottom: 2 }}>{m.iaNome || "IA"}</div> : null}
+          {m.tipo && !["text", "ligacao"].includes(m.tipo) && m.mid ? (
+            <>
+              <MidiaMsg chatId={d.id} m={m} carregar={api.iaMidiaBlob} />
+              {m.caption ? <div className="midia-cap">{m.caption}</div> : null}
+              {m.tipo === "audio" && m.transcricao ? <div className="midia-cap">“{m.transcricao}”</div> : null}
+            </>
+          ) : texto(m)}
+          <span className="t">{hora(m.ts)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function ConversaIAPonte({ id, onClose }) {
   const [d, setD] = useState(null);
   const [erro, setErro] = useState("");
-  const fimRef = useRef(null);
   useEffect(() => {
     let vivo = true;
     setD(null); setErro("");
     api.iaConversa(id).then((r) => { if (vivo) setD(r); }).catch((e) => { if (vivo) setErro(e.message || "Não consegui abrir a conversa"); });
     return () => { vivo = false; };
   }, [id]);
-  useEffect(() => { if (d && fimRef.current) fimRef.current.scrollIntoView({ block: "end" }); }, [d]);
   useEffect(() => { const esc = (e) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", esc); return () => window.removeEventListener("keydown", esc); }, [onClose]);
-  const hora = (ts) => (ts ? new Date(ts).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
-  const texto = (m) => m.tipo === "ligacao" ? "📞 Ligação" : m.template && !m.content ? "📨 Modelo: " + m.template : (m.content || m.transcricao || "");
   return (
     <Portal>
       <div className="modal" onClick={(e) => e.target === e.currentTarget && onClose()}>
@@ -966,28 +993,122 @@ function ConversaIAPonte({ id, onClose }) {
               {d.nota && d.nota.resumo ? <div style={{ marginTop: 8, padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 10, color: "var(--text)" }}><b>Nota da IA:</b> {d.nota.resumo}</div> : null}
             </div>
           )}
-          <div className="wa-msgs" style={{ flex: 1, minHeight: 240, overflowY: "auto", borderTop: "1px solid var(--line)" }}>
-            {!d && !erro && <div style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div>}
-            {erro && <div style={{ padding: 24, textAlign: "center", color: "var(--muted)" }}>{erro}</div>}
-            {d && d.mensagens.length === 0 && <div style={{ padding: 24, textAlign: "center", color: "var(--muted)" }}>Essa conversa ainda não tem mensagens.</div>}
-            {d && d.mensagens.map((m, i) => (
-              <div key={i} className={"wa-bubble " + (m.role === "me" ? "me" : "them") + (m.tipo && !["text", "ligacao"].includes(m.tipo) ? " com-midia" : "")}>
-                {m.porIA && m.role === "me" ? <div style={{ fontSize: 11, fontWeight: 700, opacity: 0.75, marginBottom: 2 }}>{m.iaNome || "IA"}</div> : null}
-                {m.tipo && !["text", "ligacao"].includes(m.tipo) && m.mid ? (
-                  <>
-                    <MidiaMsg chatId={d.id} m={m} carregar={api.iaMidiaBlob} />
-                    {m.caption ? <div className="midia-cap">{m.caption}</div> : null}
-                    {m.tipo === "audio" && m.transcricao ? <div className="midia-cap">“{m.transcricao}”</div> : null}
-                  </>
-                ) : texto(m)}
-                <span className="t">{hora(m.ts)}</span>
-              </div>
-            ))}
-            <div ref={fimRef} />
-          </div>
+          <MensagensIA d={d} erro={erro} style={{ minHeight: 240, borderTop: "1px solid var(--line)" }} />
         </div>
       </div>
     </Portal>
+  );
+}
+
+/* v3.8.1: aba IA da Caixa de entrada pra quem vê a IA da outra unidade: as conversas vêm de lá,
+   ao vivo (atualiza sozinha), só leitura. */
+function CaixaIAPonte({ unidadeIA }) {
+  const [grupo, setGrupo] = useState("ia");
+  const [busca, setBusca] = useState("");
+  const [buscaDeb, setBuscaDeb] = useState("");
+  const [r, setR] = useState(null);
+  const [erroLista, setErroLista] = useState("");
+  const [sel, setSel] = useState(null);
+  const [d, setD] = useState(null);
+  const [erroConv, setErroConv] = useState("");
+  useEffect(() => { const t = setTimeout(() => setBuscaDeb(busca.trim()), 350); return () => clearTimeout(t); }, [busca]);
+  useEffect(() => {
+    let vivo = true;
+    const carregar = (primeira) => {
+      if (!primeira && document.hidden) return;
+      api.iaCaixa(buscaDeb, grupo)
+        .then((x) => { if (vivo) { setR(x); setErroLista(""); } })
+        .catch((e) => { if (vivo && primeira) setErroLista(e.message || "Não consegui buscar as conversas da IA de " + unidadeIA + "."); });
+    };
+    setR(null); setErroLista(""); carregar(true);
+    const t = setInterval(() => carregar(false), 20000);
+    return () => { vivo = false; clearInterval(t); };
+  }, [buscaDeb, grupo, unidadeIA]);
+  useEffect(() => {
+    if (!sel) { setD(null); return undefined; }
+    let vivo = true;
+    const carregar = (primeira) => {
+      if (!primeira && document.hidden) return;
+      api.iaConversa(sel)
+        .then((x) => { if (vivo) { setD(x); setErroConv(""); } })
+        .catch((e) => { if (vivo && primeira) setErroConv(e.message || "Não consegui abrir a conversa."); });
+    };
+    setD(null); setErroConv(""); carregar(true);
+    const t = setInterval(() => carregar(false), 15000);
+    return () => { vivo = false; clearInterval(t); };
+  }, [sel]);
+  const lista = (r && r.lista) || [];
+  const conta = (r && r.conta) || {};
+  const atual = d || lista.find((c) => c.id === sel) || {};
+  const GRUPOS = [["ia", "Com a IA", "A IA está conversando com o lead agora"], ["passados", "Passados", "A IA já passou o lead pra um vendedor"], ["todos", "Todos", "Tudo o que a IA atendeu e ainda está aberto"]];
+  return (
+    <div className={"of-inbox" + (sel ? " tem-conversa" : "")}>
+      <div className="of-inbox-list">
+        <div className="of-inbox-search">
+          <I.search className="ico" />
+          <input placeholder="Buscar nome ou número" value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setBusca(""); }} />
+          {busca && <button className="of-busca-x" title="Limpar busca" onClick={() => setBusca("")}><I.x className="ico" /></button>}
+        </div>
+        <div className="wa-list-h" style={{ borderBottom: "none", paddingBottom: 4 }}>
+          <div className="wa-filtros" style={{ flexWrap: "nowrap" }}>
+            {GRUPOS.map(([k, lb, dica]) => (
+              <button key={k} type="button" title={dica} style={{ padding: "0 10px", whiteSpace: "nowrap" }} className={"wa-filtro" + (grupo === k ? " on" : "")} onClick={() => setGrupo(k)}>
+                {lb}{conta[k] ? <span className="wa-filtro-cnt">{conta[k]}</span> : null}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div style={{ padding: "2px 14px 10px", fontSize: 12, color: "var(--muted)" }}>Conversas da IA de {unidadeIA}, atualizando sozinhas. Aqui é só leitura.</div>
+        <div className="of-inbox-items">
+          {!r && !erroLista && <div style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div>}
+          {erroLista && <div className="of-inbox-empty"><p>{erroLista}</p></div>}
+          {r && lista.length === 0 && (
+            <div className="of-inbox-empty">
+              <I.chat className="ico-empty" />
+              <p>{buscaDeb ? "Nenhuma conversa com essa busca." : grupo === "ia" ? "A IA não está conversando com ninguém agora." : "Nenhuma conversa aqui."}</p>
+            </div>
+          )}
+          {lista.map((c) => (
+            <button key={c.id} className={sel === c.id ? "of-chat-item on" : "of-chat-item"} onClick={() => setSel(c.id)}>
+              <div className="of-chat-av cor" style={{ "--h": corDoNome(c.nome) }}>{iniciais(c.nome)}</div>
+              <div className="of-chat-mid">
+                <div className="of-chat-nm">
+                  <span className="of-chat-nm-t">{c.nome}</span>
+                  {c.campanha ? <span className="of-pill">{c.campanha}</span> : null}
+                </div>
+                <div className="of-chat-last">{c.ultima && c.ultima.role === "me" ? <span className="eu">{c.ultima.porIA ? "IA: " : "Vendedor: "}</span> : null}{previaUltima(c.ultima)}</div>
+                {c.vendedorNome
+                  ? <div className="of-chat-vend">→ {c.vendedorNome}{c.estado === "com_vendedor" && !c.atendido ? " · esperando a 1ª resposta" : ""}</div>
+                  : <div className="of-chat-vend ia">🤖 {ENG_ESTADO_LB[c.estado] || "Com a IA"}{c.erro ? " · com erro" : ""}</div>}
+              </div>
+              <div className="of-chat-right"><span className="of-chat-hora">{c.atualizadoEm ? horaCurta(c.atualizadoEm) : ""}</span></div>
+            </button>
+          ))}
+          {r && r.total > lista.length && <div style={{ padding: 12, textAlign: "center", fontSize: 12, color: "var(--muted)" }}>Mostrando as {lista.length} mais recentes de {r.total}. Use a busca pra achar as outras.</div>}
+        </div>
+      </div>
+      <div className="of-inbox-conv">
+        {!sel ? (
+          <div className="of-inbox-empty big"><I.chat className="ico-empty" /><p>Selecione uma conversa</p></div>
+        ) : (
+          <>
+            <div className="of-conv-head">
+              <button className="of-conv-voltar" onClick={() => setSel(null)} title="Voltar para a lista" aria-label="Voltar">‹</button>
+              <div className="of-chat-av cor" style={{ "--h": corDoNome(atual.nome || "") }}>{iniciais(atual.nome || "")}</div>
+              <div className="of-conv-info" style={{ minWidth: 0 }}>
+                <b>{atual.nome || "Conversa da IA"}</b>
+                <span>{atual.numero || ""}{atual.vendedorNome ? " · com " + atual.vendedorNome : ""}</span>
+              </div>
+              <span className="of-pill ia">Só leitura</span>
+            </div>
+            {d && d.nota && d.nota.resumo ? (
+              <div style={{ padding: "8px 16px", fontSize: 13, borderBottom: "1px solid var(--line)" }}><b>Nota da IA:</b> {d.nota.resumo}</div>
+            ) : null}
+            <MensagensIA d={d} erro={erroConv} />
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -12274,7 +12395,7 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
   );
 }
 
-function WhatsApp({ user, showToast, target, onTargetUsed, recarregarSol, onAbrirLead }) {
+function WhatsApp({ user, iaRemota, unidadeIA, showToast, target, onTargetUsed, recarregarSol, onAbrirLead }) {
   const isGer = user.role === "gerente";
   const ehLider = user.role === "vendedor" && Array.isArray(user.lideradosIds) && user.lideradosIds.length > 0;
   const podeFiltrar = isGer || ehLider;
@@ -12690,7 +12811,9 @@ function WhatsApp({ user, showToast, target, onTargetUsed, recarregarSol, onAbri
         )}
       </div>
 
-      {canalAba === "oficial" || canalAba === "ia" ? (
+      {canalAba === "ia" && iaRemota ? (
+        <CaixaIAPonte unidadeIA={unidadeIA || "Toledo"} />
+      ) : canalAba === "oficial" || canalAba === "ia" ? (
         <InboxOficial key={canalAba} modoIA={canalAba === "ia"} isGer={isGer} ehLider={ehLider} showToast={showToast} onAbrirLead={onAbrirLead} meuNome={user.nome} onIrParaEvolution={() => setCanalAba("evolution")} target={target && target.canal === "oficial" ? target : null} onTargetUsed={onTargetUsed} />
       ) : semEvolution ? (
         <div className="wa-grid"><div className="wa-none">

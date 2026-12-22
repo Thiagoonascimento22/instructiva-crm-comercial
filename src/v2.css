@@ -712,6 +712,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); }
   .ficha { position: absolute; top: 0; right: 0; bottom: 0; z-index: 6; box-shadow: var(--shadow-lg); }
 }
 @media (max-width: 860px) { .ficha { width: 100% !important; } }
+/* v3.8.1: no celular a caixa é UMA coluna (lista OU conversa). A regra de 340px acima anulava a do styles.css
+   e a conversa ficava espremida pra fora da tela. */
+@media (max-width: 860px) { .of-inbox, .of-inbox.com-ficha { grid-template-columns: minmax(0, 1fr); } }
 
 .ficha {
   width: 340px; flex: none; display: flex; flex-direction: column; min-height: 0; overflow: hidden;
