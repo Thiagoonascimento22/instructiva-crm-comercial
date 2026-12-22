@@ -58,6 +58,7 @@ const I = {
   arquivar: (p) => (<svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8"/><path d="M10 12h4"/></svg>),
   funnel: (p) => (<svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 4h18l-7 8v7l-4-2v-5z"/></svg>),
   clock: (p) => (<svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>),
+  ban: (p) => (<svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg>),
   lock: (p) => (<svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></svg>),
   calendar: (p) => (<svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="4.5" width="17" height="16" rx="2"/><path d="M3.5 9h17M8 3v3M16 3v3"/></svg>),
   download: (p) => (<svg {...p} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v11m0 0l-4-4m4 4l4-4M4 19h16"/></svg>),
@@ -2322,6 +2323,85 @@ const BL_ETAPA = {
   matriculado: { lb: "Matriculado", cor: "#d97706" }, perdido: { lb: "Perdido", cor: "#ef4444" },
 };
 const BL_BTN_SEC = { border: "1px solid var(--line)", background: "var(--card)", color: "var(--text)", borderRadius: 10, padding: "9px 14px", fontSize: 13.5, fontWeight: 600, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" };
+/* v3.9: LISTA NEGRA — quem xingou ou ofendeu nunca mais recebe disparo (vale pras duas unidades) */
+const LN_ORIGEM = { palavrao: "xingou", ia: "a IA viu ofensa", varredura: "xingou (conversa antiga)", manual: "posto à mão" };
+function ListaNegraPainel({ showToast }) {
+  const [d, setD] = useState(null);
+  const [q, setQ] = useState("");
+  const [tel, setTel] = useState("");
+  const [nome, setNome] = useState("");
+  const [mexendo, setMexendo] = useState(false);
+  const [varre, setVarre] = useState(null); // resultado da procura nas conversas antigas
+  const carregar = React.useCallback(() => api.listaNegra().then(setD).catch((e) => setD({ erro: e.message })), []);
+  useEffect(() => { carregar(); }, [carregar]);
+  const dt = (t) => (t ? new Date(t).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
+  const fone = (t) => { const x = String(t || "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, ""); return x.length >= 10 ? "(" + x.slice(0, 2) + ") " + x.slice(2, -4) + "-" + x.slice(-4) : x; };
+  async function por() {
+    if (String(tel).replace(/\D/g, "").length < 10) return showToast("Digite o número com DDD");
+    setMexendo(true);
+    try { await api.listaNegraPor(tel, nome, ""); setTel(""); setNome(""); await carregar(); showToast("✓ Número na lista negra"); }
+    catch (e) { showToast(e.message); } finally { setMexendo(false); }
+  }
+  async function tirar(x) {
+    if (!window.confirm("Tirar " + (x.nome || fone(x.tel)) + " da lista negra? Ele volta a receber disparo.")) return;
+    try { await api.listaNegraTirar(x.chave); await carregar(); showToast("✓ Tirado da lista"); } catch (e) { showToast(e.message); }
+  }
+  async function procurar(aplicar) {
+    setMexendo(true);
+    try {
+      const r = await api.listaNegraVarrer(aplicar);
+      if (aplicar) { setVarre(null); await carregar(); showToast("✓ " + r.entraram + " pessoa(s) foram pra lista negra"); }
+      else setVarre(r);
+    } catch (e) { showToast(e.message); } finally { setMexendo(false); }
+  }
+  if (!d) return <div style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div>;
+  if (d.erro) return <div style={{ padding: 20 }}>Não consegui carregar: {d.erro}</div>;
+  if (!d.ativa) return <div style={{ padding: 20 }}>A lista negra está desligada nesta unidade.</div>;
+  const qd = q.replace(/\D/g, ""), ql = q.trim().toLowerCase();
+  const lista = (d.lista || []).filter((x) => !ql || (x.nome || "").toLowerCase().includes(ql) || (qd.length >= 3 && String(x.tel).includes(qd)));
+  return (
+    <div className="ln-painel">
+      <p className="ln-nota">Quem xingar ou ofender no WhatsApp entra aqui sozinho e <b>nunca mais recebe disparo</b>, nem de Toledo nem de Jesuítas. Xingamento direto entra na hora; palavrão que pode ser só desabafo a IA confere antes. A conversa que já está aberta continua normal. Se alguém entrou por engano, é só tirar.</p>
+      <div className="ln-linha">
+        <input className="input" placeholder="Buscar nome ou número" value={q} onChange={(e) => setQ(e.target.value)} />
+        <span className="ln-total"><b>{d.total}</b> na lista</span>
+      </div>
+      <div className="ln-linha">
+        <input className="input" placeholder="Número com DDD" value={tel} onChange={(e) => setTel(e.target.value)} inputMode="tel" />
+        <input className="input" placeholder="Nome (opcional)" value={nome} onChange={(e) => setNome(e.target.value)} />
+        <button className="onum-btn-ghost" disabled={mexendo} onClick={por}><I.ban className="ico" /> Pôr na lista</button>
+      </div>
+      <div className="ln-varre">
+        {!varre ? (
+          mexendo ? <div><span className="spin" /> Procurando… a IA confere cada palavrão, pode levar 1 minuto.</div>
+            : <button className="onum-btn-ghost" onClick={() => procurar(false)}><I.search className="ico" /> Procurar quem xingou nas conversas antigas</button>
+        ) : varre.achados ? (
+          <div>
+            <div style={{ marginBottom: 8 }}>Achei <b>{varre.achados}</b> pessoa(s) que xingaram em conversas antigas e ainda não estão na lista.{varre.descartados ? " A IA descartou outras " + varre.descartados + " (palavrão de desabafo ou brincadeira)." : ""}</div>
+            <div className="ln-exemplos">{varre.exemplos.map((x, i) => <div key={i}><b>{x.nome || fone(x.tel)}</b> <i>“{x.trecho}”</i></div>)}</div>
+            <div className="ln-linha" style={{ marginTop: 8 }}>
+              <button className="onum-btn-ghost" disabled={mexendo} onClick={() => procurar(true)}><I.ban className="ico" /> Pôr essas {varre.achados} na lista</button>
+              <button className="onum-btn-ghost" onClick={() => setVarre(null)}>Agora não</button>
+            </div>
+          </div>
+        ) : <div>Ninguém xingou nas conversas antigas{varre.descartados ? " (a IA descartou " + varre.descartados + " palavrões de desabafo ou brincadeira)" : ""}. <button className="onum-btn-ghost" onClick={() => setVarre(null)}>ok</button></div>}
+      </div>
+      {!lista.length ? <div className="ln-vazio">{d.total ? "Ninguém com esse nome ou número." : "Ninguém na lista ainda."}</div> : (
+        <div className="ln-lista">
+          {lista.map((x) => (
+            <div key={x.chave} className="ln-item">
+              <div className="ln-item-mid">
+                <div><b>{x.nome || fone(x.tel)}</b> <span className="ln-sub">{x.nome ? fone(x.tel) + " · " : ""}{dt(x.em)} · {LN_ORIGEM[x.origem] || x.origem}{x.por ? " por " + x.por : ""}{x.unidade ? " · " + x.unidade : ""}</span></div>
+                {x.trecho ? <div className="ln-trecho">“{x.trecho}”</div> : null}
+              </div>
+              <button className="onum-btn-ghost" onClick={() => tirar(x)}>Tirar</button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 function OficialDisparo({ isGer = true, showToast, preset = null, onPresetUsado }) {
   const [repasse, setRepasse] = useState(false);
   const [campanhas, setCampanhas] = useState([]);
@@ -2336,6 +2416,9 @@ function OficialDisparo({ isGer = true, showToast, preset = null, onPresetUsado 
   const [showTemplates, setShowTemplates] = useState(false);
   const [showDistrib, setShowDistrib] = useState(false);
   const [showMetricas, setShowMetricas] = useState(false);
+  const [showListaNegra, setShowListaNegra] = useState(false);
+  const [listaNegraInfo, setListaNegraInfo] = useState(null); // v3.9: { ativa, total }
+  useEffect(() => { if (isGer) api.listaNegra().then((r) => setListaNegraInfo({ ativa: !!r.ativa, total: r.total || 0 })).catch(() => {}); }, [isGer, showListaNegra]);
   // quando chega uma lista de leads do Pipeline, abre o wizard já com eles
   const [presetAtivo, setPresetAtivo] = useState(null);
   useEffect(() => {
@@ -2417,6 +2500,7 @@ function OficialDisparo({ isGer = true, showToast, preset = null, onPresetUsado 
           <button className="onum-btn-ghost" onClick={() => setShowTemplates(true)}><I.chat className="ico" /> Templates</button>
           <button className="onum-btn-ghost" onClick={() => setShowMetricas(true)}><I.gauge className="ico" /> Métricas e custos</button>
           {isGer && <button className="onum-btn-ghost" onClick={() => setShowDistrib(true)}><I.users className="ico" /> Quem recebe os leads</button>}
+          {isGer && listaNegraInfo && listaNegraInfo.ativa && <button className="onum-btn-ghost" onClick={() => setShowListaNegra(true)} title="Quem xingou ou ofendeu no WhatsApp: nunca mais recebe disparo"><I.ban className="ico" /> Lista negra{listaNegraInfo.total ? " (" + listaNegraInfo.total + ")" : ""}</button>}
           {!isGer && meuLimite && !meuLimite.ilimitado && (
             <span className="disp-limite-chip" style={{ color: meuLimite.restante > 0 ? "var(--muted)" : "#dc2626", background: meuLimite.restante > 0 ? "var(--surface-2, #f1f3f8)" : "#fef2f2" }}>
               {meuLimite.restante > 0
@@ -2531,6 +2615,14 @@ function OficialDisparo({ isGer = true, showToast, preset = null, onPresetUsado 
         <div className="pop-bg" onClick={(e) => e.target === e.currentTarget && setShowMetricas(false)}>
           <div className="pop-sheet mtd-sheet" style={{ maxWidth: 1000, width: "96%", maxHeight: "92vh", overflowY: "auto", padding: 0 }}>
             <MetricasDisparo isGer={isGer} showToast={showToast} onClose={() => setShowMetricas(false)} onLimpou={() => { setShowMetricas(false); setTimeout(carregarCampanhas, 800); }} />
+          </div>
+        </div>
+      )}
+      {showListaNegra && isGer && (
+        <div className="pop-bg" onClick={(e) => e.target === e.currentTarget && setShowListaNegra(false)}>
+          <div className="pop-sheet">
+            <div className="pop-head"><b>Lista negra</b><button className="crm-x" onClick={() => setShowListaNegra(false)}>✕</button></div>
+            <div className="pop-body"><ListaNegraPainel showToast={showToast} /></div>
           </div>
         </div>
       )}
@@ -2920,6 +3012,7 @@ function ModalDisparo({ isGer = true, numeros, showToast, onClose, onDone, prese
         if (p.emAtendimento) partes.push(p.emAtendimento + " já em atendimento com um vendedor");
         if (p.clientes) partes.push(p.clientes + " já " + (p.clientes > 1 ? "são alunos" : "é aluno"));
         if (p.saiu) partes.push(p.saiu + " pediu pra sair");
+        if (p.listaNegra) partes.push(p.listaNegra + " na lista negra");
         const motivo = partes.length ? " Pulados: " + partes.join(", ") + "." : "";
         if (!r.total) { alert("Ninguém recebeu esse disparo com a IA." + motivo); }
         else showToast(`Disparo com a IA${r.ia ? " (" + r.ia + ")" : ""} para ${r.total} contato(s).${motivo}`);
@@ -11813,6 +11906,7 @@ function InboxOficial({ isGer, ehLider, showToast, onIrParaEvolution, target, on
           <span className="of-chat-nm-t">{c.nome}</span>
           {c.canal === "instagram" && <span className="of-pill ig">Instagram</span>}
           {c.comIA && <span className="of-pill ia">🤖 IA atendendo</span>}
+          {c.listaNegra && <span className="of-pill negra" title="Xingou ou ofendeu: não recebe mais disparo (a conversa segue normal)">Lista negra</span>}
           {c.iaPassou && !(c.eng && c.eng.estado === "com_vendedor" && !c.eng.atendido) && <span className="of-pill ok">✓ IA passou</span>}
 
           {c.origemDisparo && <span className="of-pill">{c.campanha || "Disparo"}</span>}

@@ -89,6 +89,7 @@ export function instalarEngenharia(ctx) {
   const kb = () => (ctx.kb && ctx.kb()) || { buscar: async () => [], registrarLacuna: () => {}, produtos: () => [] };
   // v3.5: ponte com a outra unidade (vendedores de lá entram no rodízio da IA)
   const ponte = () => (ctx.ponte && ctx.ponte()) || null;
+  const listaNegra = () => (ctx.listaNegra && ctx.listaNegra()) || null; // v3.9
   // v3.5.4: as duas cidades INTERCALADAS (Toledo, Jesuítas, Toledo, Jesuítas…): no empate do rodízio, a vez alterna entre as cidades
   const elegiveis = () => {
     const p = ponte(), a = vendedoresElegiveis(), b = p ? p.remotosElegiveis() : [];
@@ -306,7 +307,8 @@ export function instalarEngenharia(ctx) {
   // tira da fila do disparo quem não pode receber. Devolve quantos saíram por motivo.
   function filtrarContatos(campanha) {
     const c = cfg();
-    const pul = { saiu: 0, clientes: 0, emAtendimento: 0 };
+    const pul = { saiu: 0, clientes: 0, emAtendimento: 0, listaNegra: 0 };
+    const ln = listaNegra();
     const ehIA = campanha.destinoLeads === "ia";
     const clientes = ehIA && c.pularClientes ? conjuntoClientes() : null;
     // v3.4.4 (pedido do dono): o disparo com a IA sempre começa uma conversa nova; quem já tem vendedor volta pra ele quando a IA passar
@@ -314,6 +316,7 @@ export function instalarEngenharia(ctx) {
     campanha.pendentes = (campanha.pendentes || []).filter((x) => {
       const k = chaveFone(x.telefone);
       if (c.optout[k]) { pul.saiu++; return false; }
+      if (ln && ln.naLista(x.telefone)) { pul.listaNegra++; return false; } // v3.9: xingou
       if (clientes && clientes.has(k)) { pul.clientes++; return false; }
       if (emAt && emAt.has(k)) { pul.emAtendimento++; return false; }
       return true;
@@ -762,6 +765,8 @@ export function instalarEngenharia(ctx) {
       motivo: { type: "string", description: "Evidência curta da conversa (máx. 12 palavras)" },
       interesse: { type: "string", enum: ["quente", "morno", "frio"] },
       sentimento: { type: "string", enum: ["positivo", "neutro", "negativo"] },
+      ofendeu: { type: "boolean", description: "true SÓ se o Lead xingou, insultou ou foi agressivo/grosseiro com a escola, a IA ou o atendente. NÃO é ofensa: recusar, reclamar de preço, dizer que não tem interesse, pedir pra parar, palavrão como desabafo/empolgação/brincadeira ou falando de outra pessoa." },
+      ofensa_trecho: { type: "string", description: "Se ofendeu: a frase do Lead, copiada (máx. 20 palavras)" },
       objecoes: { type: "array", items: { type: "object", properties: { categoria: { type: "string" }, texto: { type: "string" } } } },
       resumo: { type: "string" },
       proximo_passo: { type: "string" },
@@ -779,11 +784,45 @@ export function instalarEngenharia(ctx) {
     e.analise = { ...d, objecoes: Array.isArray(d.objecoes) ? d.objecoes.slice(0, 8) : [] };
     e.analisadaEm = Date.now();
     if (["quente", "morno", "frio"].includes(d.interesse)) e.temperatura = d.interesse;
+    // v3.9: a IA viu ofensa (mesmo sem palavrão) -> lista negra
+    if (d.ofendeu === true && listaNegra()) {
+      const ult = ultimaDoLead(chat);
+      const trecho = String(d.ofensa_trecho || d.motivo || "").slice(0, 160);
+      if (listaNegra().adicionar(chat.numero, { origem: "ia", trecho, nome: chat.nome, chatId: chat.id, ts: ult ? ult.m.ts : Date.now() }))
+        listaNegra().anotar(chat, "Foi pra lista negra (a IA viu ofensa): “" + trecho + "”. Não recebe mais disparo.");
+    }
     let movido = null;
     const nova = etapaPorNome(d.etapa);
     if (nova && iaPodeMover(chat, nova, d.confianca) && moverEtapa(chat, nova.id, d.motivo || "leitura da conversa", "ia")) movido = nova.nome;
     salvar();
     return { movido, analise: e.analise };
+  }
+
+  // v3.9: a IA confere se o palavrão foi CONTRA a escola/atendente (e não desabafo, brincadeira ou sobre outra pessoa).
+  // Devolve { ofendeu, motivo } ou null quando não dá pra perguntar (sem chave, erro) — quem chamou decide.
+  const FERRAMENTA_OFENSA = {
+    nome: "registrar_ofensa",
+    descricao: "Diz se o cliente ofendeu a escola ou quem atende.",
+    parametros: { type: "object", additionalProperties: false, required: ["ofendeu"], properties: {
+      ofendeu: { type: "boolean", description: "true se o Cliente xingou, insultou ou foi agressivo/grosseiro com a escola, a empresa, o atendente, o vendedor ou a IA" },
+      motivo: { type: "string", description: "Por quê, em até 12 palavras" },
+    } },
+  };
+  async function julgarOfensa(chat, trecho, idx) {
+    const teste = process.env.LISTA_NEGRA_JUIZ_TESTE; // só nos testes locais (sem chave de IA): "ofendeu" | "nao" | "falha"
+    if (teste) return teste === "ofendeu" ? { ofendeu: true, motivo: "teste" } : teste === "nao" ? { ofendeu: false, motivo: "teste" } : null;
+    const ks = chaves();
+    if (!ks.claude && !ks.openai && !ks.gemini && !ks.openrouter) return null;
+    try {
+      const ms = chat.mensagens || [], ate = idx != null && idx >= 0 ? idx + 1 : ms.length;
+      const linhas = ms.slice(Math.max(0, ate - 14), ate + 2).map((m) => (m.role === "them" ? "Cliente: " : "Escola: ") + String(m.transcricao || m.content || "").slice(0, 400)).join("\n");
+      const sistema = "Você confere conversas de WhatsApp entre uma escola de cursos e um cliente. A mensagem marcada tem palavrão. Diga se o CLIENTE xingou, insultou ou foi agressivo/grosseiro com a escola, a empresa, o atendente, o vendedor ou a IA.\n" +
+        "NÃO é ofensa: palavrão como desabafo, empolgação ou brincadeira (\"porra que top\", \"não sou porra nenhuma\", \"se fodeu kkk\"), falar mal de outra pessoa ou de outra empresa, contar uma história, reclamar de preço, recusar, ou pedir pra parar de mandar mensagem sem xingar.";
+      const r = await extrair({ modelo: cfg().modeloLeitura || MODELO_PADRAO_LEITURA, chaves: ks, sistema, texto: linhas + "\n\nMensagem marcada (do Cliente): " + String(trecho || "").slice(0, 300), ferramenta: FERRAMENTA_OFENSA });
+      registrarUso(r.custoUSD, "leitura", r.modelo);
+      if (!r.dados || typeof r.dados.ofendeu !== "boolean") return null;
+      return { ofendeu: r.dados.ofendeu, motivo: String(r.dados.motivo || "").slice(0, 120) };
+    } catch (e) { console.error("[lista-negra] juiz:", e.message); return null; }
   }
 
   /* ---------------- passagem pro vendedor ---------------- */
@@ -1524,6 +1563,6 @@ Regras:
     agentes, agentePorId, agentePadrao, novoAgente, normalizarConfig, agenteDe, etapasIA, etapaPorId, etapaDe, etapaEntradaIA,
     moverEtapa, registrarAtividade, contatoDe, simular, promptCompleto, analisar, atribuir, avisarVendedor, escolherVendedor, leadNoPipeline, novoAviso, elegiveis, abertosDe,
     calcularMetricas, dadosDistribuicao,
-    marcarSaiu, chaveFone, vendasPorFone, vendaDoChat, dentroHorario, prazoDoVendedor, textoHorario, proximaAbertura, unidadeNome, chaves, kb, agendarResposta, iaDoChat,
+    marcarSaiu, julgarOfensa, chaveFone, vendasPorFone, vendaDoChat, dentroHorario, prazoDoVendedor, textoHorario, proximaAbertura, unidadeNome, chaves, kb, agendarResposta, iaDoChat,
   };
 }

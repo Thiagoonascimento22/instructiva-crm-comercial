@@ -32,6 +32,7 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
 | Senhas embaralhadas no banco | variável `SENHAS_EMBARALHADAS=1` | desligado: grava como antes (o login aceita as duas formas) |
 | Conferir a assinatura da Meta no webhook | variável `META_APP_SECRET` (só confere e anota) + `META_ASSINATURA_OBRIGATORIA=1` (passa a recusar) | sem as variáveis: não confere |
 | Gerente da unidade sem IA vê e treina a IA da outra | variável `PONTE_IA_GERENTES=1` nas **duas** unidades (com a ponte ligada) + o dono marca o gerente | desligado: nada muda |
+| Lista negra (quem xingou não recebe mais disparo) | variável `LISTA_NEGRA=1` em cada unidade (com a ponte ligada, a lista vale pras duas) | desligado: ninguém entra e ninguém é pulado |
 
 - **Postgres** (`server/armazem.js`): conversas, leads e índices gravados linha a linha, só o que mudou.
   A marca `/data/ARMAZENAMENTO.json` diz quem é a fonte. Para voltar aos arquivos, tire a variável
@@ -104,6 +105,13 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
   Na Caixa de entrada › aba IA (v3.8.1) ele vê a lista das conversas da IA de Toledo, ao vivo e só leitura:
   "Com a IA", "Passados" (a IA já passou pro vendedor) e "Todos" (rota `GET /api/ia/caixa`, só gerente).
   Em Toledo os gerentes continuam vendo tudo como antes.
+- **Lista negra** (v3.9, `server/listanegra.js`): cliente que xinga ou ofende no WhatsApp entra sozinho e nunca mais
+  recebe disparo (campanha, disparo com IA, retomar, redisparar; o modelo avulso pra um lead é recusado). Entra por
+  palavrão/xingamento na mensagem (texto ou áudio transcrito, na hora), pela leitura da IA (campo `ofendeu`, mesmo sem
+  palavrão) ou à mão pelo gerente. A conversa aberta segue normal. Tela: Disparo › Lista negra (só gerente): ver,
+  buscar, tirar quem entrou por engano, pôr número na mão e procurar xingamento nas conversas antigas (mostra antes
+  de pôr). As duas unidades trocam a lista pela ponte (na hora e a cada minuto; vale a mudança mais nova de cada
+  número). Quem um gerente tirou só volta se xingar de novo depois disso. Fica em `db.listaNegra`.
 - **Cérebro da IA** (Treinar a IA › Cérebro da IA): o cérebro de cada IA (salvo com o treinamento) e o das análises.
   Chaves: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (variável ou
   colada na tela). O OpenRouter dá acesso a DeepSeek, Grok, Qwen, Mistral, Llama etc. com uma chave só.

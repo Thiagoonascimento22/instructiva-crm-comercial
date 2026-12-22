@@ -158,6 +158,11 @@ export const api = {
   ofExcluirCampanha: (id, apagarConversas) => req("DELETE", "/api/oficial/campanhas/" + id + (apagarConversas ? "?conversas=1" : "")),
   // v3.1: Engenharia de Vendas
   engConfig: () => req("GET", "/api/eng/config"),
+  // v3.9: lista negra (quem xingou não recebe mais disparo)
+  listaNegra: () => req("GET", "/api/lista-negra"),
+  listaNegraPor: (telefone, nome, motivo) => req("POST", "/api/lista-negra", { telefone, nome, motivo }),
+  listaNegraTirar: (chave) => req("DELETE", "/api/lista-negra/" + encodeURIComponent(chave)),
+  listaNegraVarrer: (aplicar) => req("POST", "/api/lista-negra/varrer", { aplicar: !!aplicar }),
   engDistribuicao: () => req("GET", "/api/eng/distribuicao"),
   engPonte: () => req("GET", "/api/eng/ponte"),
   engPonteVendedor: (id, dados) => req("POST", "/api/eng/ponte/vendedor/" + encodeURIComponent(id), dados),

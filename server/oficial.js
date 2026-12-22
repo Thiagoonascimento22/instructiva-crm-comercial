@@ -15,6 +15,7 @@ import { createRequire } from "module";
 import { decidirResponsavel, mesclarDados, registrarCaptacao } from "./leadRecorrente.js";
 import { instalarEngenharia, ESTADOS_IA } from "./engenharia.js";
 import { instalarPonte } from "./ponte.js";
+import { instalarListaNegra } from "./listanegra.js";
 import { instalarArquivoNumero } from "./arquivo-numero.js";
 // v3.2: a Clara dentro do CRM (base de conhecimento + rotas das telas dela)
 import { instalarConhecimento } from "./clara/conhecimento.js";
@@ -3149,7 +3150,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     }
     // v3.1: quem pediu pra SAIR nunca recebe; no disparo com IA também pula clientes e quem já está em atendimento
     const pul = engenharia.filtrarContatos(campanha);
-    if (pul.saiu || pul.clientes || pul.emAtendimento) console.log(`[oficial] ${campanha.nome}: pulados ${JSON.stringify(pul)}`);
+    if (pul.saiu || pul.clientes || pul.emAtendimento || pul.listaNegra) console.log(`[oficial] ${campanha.nome}: pulados ${JSON.stringify(pul)}`);
     salvar();
     // processa a fila salva (sobrevive a reinício -> dá pra retomar)
     processarFilaCampanha(campanha.id, numeroCfg);
@@ -3220,6 +3221,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
       }
       const nome = (c.nome || "").trim() || telefone;
       if (engenharia.estaFora(telefone)) { campanha.pendentes.shift(); campanha.pulados = { ...(campanha.pulados || {}), saiu: ((campanha.pulados || {}).saiu || 0) + 1 }; salvar(); continue; }
+      if (listaNegra && listaNegra.naLista(telefone)) { campanha.pendentes.shift(); campanha.pulados = { ...(campanha.pulados || {}), listaNegra: ((campanha.pulados || {}).listaNegra || 0) + 1 }; salvar(); continue; } // v3.9
       try {
         // SÓ A IMAGEM: quem falou com a gente nas últimas 24h recebe a imagem pura (sem texto).
         // Os outros recebem o modelo com imagem (o WhatsApp exige modelo fora da janela).
@@ -3342,6 +3344,10 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     }
     const telefone = normalizaTelefone(b.telefone);
     if (!telefone) return res.status(400).json({ error: "Telefone inválido" });
+    if (listaNegra && listaNegra.naLista(telefone)) { // v3.9
+      const x = listaNegra.entradaDe(telefone) || {};
+      return res.status(403).json({ error: "Esse contato está na lista negra" + (x.em ? " desde " + new Date(x.em).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "") + " e não recebe disparo. Só o gerente tira, em Disparo › Lista negra." });
+    }
     const template = String(b.template || "").trim();
     if (!template) return res.status(400).json({ error: "Escolha um template" });
     const idioma = String(b.idioma || "pt_BR");
@@ -4279,6 +4285,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
           numeroOficialId: c.numeroOficialId,
           comIA: !!(c.eng && (c.eng.estado === "qualificando" || c.eng.estado === "fila")),
           iaPassou: !!(c.eng && c.eng.passadoEm && c.vendedorId),
+          listaNegra: !!(listaNegra && listaNegra.naLista(c.numero)) || undefined, // v3.9
           eng: c.eng ? { estado: c.eng.estado, interesse: c.eng.nota ? c.eng.nota.interesse : "", prazoEm: c.eng.prazoEm || null, atendido: !!c.eng.primeiraRespostaVendedorEm, erro: c.eng.erro ? c.eng.erro.msg : "" } : null,
           ultima: ultima ? { role: ultima.role, content: String(ultima.content || "").slice(0, 80), ts: ultima.ts, tipo: ultima.tipo || undefined, status: ultima.role === "me" ? (ultima.status || undefined) : undefined } : null,
         };
@@ -5293,6 +5300,8 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     // ===== v3.1: Engenharia de Vendas OU distribuição pro vendedor =====
     // A IA nova cuida das conversas que vieram de um disparo com a IA (e do SAIR).
     // O resto segue a regra de sempre: sem dono -> dono do número / rodízio.
+    // v3.9: xingou -> lista negra (nunca mais recebe disparo). A conversa segue normal.
+    try { if (listaNegra) listaNegra.conferirMensagem(chat, msgObj); } catch (e) { console.error("[lista-negra]", e.message); }
     if (filtroPonte === "guardar") return; // conversa da ponte: já está com o vendedor daqui, sem IA nem rodízio
     if (engenharia.aoReceber(chat, numeroCfg, msgObj)) return;
     if (!chat.vendedorId) atribuirLead(chat);
@@ -6414,13 +6423,15 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
   /* v3.1: Engenharia de Vendas (IA nova: qualifica, passa pro vendedor, prazo, fila, métricas) */
   let conhecimento = null;
   let ponte = null;
+  let listaNegra = null; // v3.9: quem xingou não recebe mais disparo
   const engenharia = instalarEngenharia({
     app, db, salvar, auth, gerenteOnly, acharNumero, enviarTextoOficial, enviarTemplate, mostrarDigitando,
     vendedoresElegiveis, pesoDe, normalizaTelefone, etapasCRM, garantirCRM, ponte: () => ponte, mediaDir: MEDIA_DIR,
     obterVendas: () => (obterVendas ? obterVendas() : (db.vendas || { lista: [], pessoas: [] })),
-    kb: () => conhecimento,
+    kb: () => conhecimento, listaNegra: () => listaNegra,
   });
   ponte = instalarPonte({ app, db, salvar, auth, gerenteOnly, podeReceberLeads, pesoDe, acharNumero, acharChatTolerante, acharOuCriarChat, eng: () => engenharia });
+  listaNegra = instalarListaNegra({ app, db, salvar, auth, gerenteOnly, normalizaTelefone, ponte: () => ponte, eng: () => engenharia }); // v3.9
   if (aoMontarPonte) aoMontarPonte(ponte.ponteIA); // v3.8: gerente autorizado vê e treina a IA da outra unidade
   instalarArquivoNumero({ app, db, salvar, dataDir: path.dirname(MEDIA_DIR), chaveOk: (req) => ponte.chaveOk(req) });
   conhecimento = instalarConhecimento({ app, auth, gerenteOnly, dataDir: path.dirname(MEDIA_DIR), chaves: () => engenharia.chaves(), db, salvar });

@@ -425,5 +425,5 @@ export function instalarPonte(ctx) {
   if (iaGerentesLigado()) log(iaAqui() ? `gerentes de ${nomeOutra} autorizados podem ver e treinar a IA daqui` : `gerentes autorizados veem e treinam a IA de ${nomeOutra}`);
 
   if (ativa()) log(`LIGADA nesta unidade (${UNIDADE || "?"}) ⇄ ${nomeOutra}`);
-  return { chaveOk, ativa, ehRemoto, remotosElegiveis, abertosRemoto, enviarLead, retirar, noEnvioVendedor, filtroEntrada, sincronizar, nomeOutra, transferir, iaAqui, daUnidadeDaIA, traduzirDistribuicao, ponteIA };
+  return { chamar, chaveOk, ativa, ehRemoto, remotosElegiveis, abertosRemoto, enviarLead, retirar, noEnvioVendedor, filtroEntrada, sincronizar, nomeOutra, transferir, iaAqui, daUnidadeDaIA, traduzirDistribuicao, ponteIA };
 }
