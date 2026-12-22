@@ -44,8 +44,9 @@ export default function Pipeline({ ctx }: { ctx: Ctx }) {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [limite, setLimite] = useState<Record<string, number>>({});
   const [menu, setMenu] = useState(false);
-  const podeMover = ctx.empresa.papel !== 'observador';
-  const admin = ctx.empresa.papel === 'admin';
+  // v3.8: o gerente da outra unidade (pela ponte) só olha o funil da IA
+  const podeMover = ctx.empresa.papel !== 'observador' && !ctx.empresa.visitante;
+  const admin = ctx.empresa.papel === 'admin' && !ctx.empresa.visitante;
 
   useEffect(() => {
     api('/api/equipe').then(setEquipe).catch(() => {});

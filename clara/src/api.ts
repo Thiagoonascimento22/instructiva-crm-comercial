@@ -1,6 +1,6 @@
 // Cliente da API + sessão. Embutida no CRM: usa o login do CRM (token em 'instructiva_crm_token')
 // e fala com o servidor do CRM em /api/ia/... (todo caminho /api/... vira /api/ia/...).
-export type Empresa = { id: string; nome: string; papel: 'admin' | 'operador' | 'observador'; nome_ia?: string | null };
+export type Empresa = { id: string; nome: string; papel: 'admin' | 'operador' | 'observador'; nome_ia?: string | null; visitante?: boolean };
 export type Usuario = { id: string; nome: string; email: string; is_super_admin?: boolean };
 
 const CHAVE_TOKEN = 'instructiva_crm_token';

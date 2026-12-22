@@ -26,7 +26,7 @@ export default function FichaLead({ id, ctx, etapas, equipe, produtos, fechar, a
   const [nota, setNota] = useState('');
   const [salvandoNota, setSalvandoNota] = useState(false);
   const [novaEtiqueta, setNovaEtiqueta] = useState('');
-  const podeAgir = ctx.empresa.papel !== 'observador';
+  const podeAgir = ctx.empresa.papel !== 'observador' && !ctx.empresa.visitante; // v3.8: visitante só lê
 
   const carregar = useCallback(() => Promise.all([
     api(`/api/conversas/${id}`).then(setLead),

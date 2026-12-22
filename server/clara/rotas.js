@@ -26,7 +26,8 @@ export function instalarRotasClara({ app, db, salvar, auth, gerenteOnly, podeVer
     const u = req.user;
     res.json({
       usuario: { id: u.id, nome: u.nome, email: u.login || "" },
-      empresas: [{ id: "crm", nome: eng.unidadeNome(), papel: ehGerente(u) ? "admin" : "operador" }],
+      // v3.8: visitante = gerente da outra unidade (pela ponte): vê tudo, só muda o treino
+      empresas: [{ id: "crm", nome: eng.unidadeNome(), papel: ehGerente(u) ? "admin" : "operador", visitante: !!u.visitanteIA }],
     });
   });
 
@@ -349,6 +350,16 @@ export function instalarRotasClara({ app, db, salvar, auth, gerenteOnly, podeVer
     };
   }
   app.get("/api/ia/conversas/:id", auth, (req, res) => { const c = chatVisivel(req, res); if (c) res.json(conversaCompleta(c)); });
+  // v3.8: a conversa inteira só pra ler (o gerente da outra unidade abre por aqui; não marca como lida)
+  app.get("/api/ia/conversas/:id/mensagens", auth, (req, res) => {
+    const c = chatVisivel(req, res); if (!c) return;
+    const campos = ["role", "content", "ts", "tipo", "mid", "caption", "filename", "transcricao", "porIA", "iaNome", "template", "status"];
+    const mensagens = (c.mensagens || []).slice(-300).map((m) => { const o = {}; for (const k of campos) if (m[k] !== undefined) o[k] = m[k]; return o; });
+    res.json({
+      id: c.id, nome: c.nome || "", numero: c.numero || "", vendedorNome: c.vendedorNome || "", estado: c.eng.estado || null,
+      nota: c.eng.nota || null, encerrado: !!c.encerrado, mensagens, notas: (c.notas || []).slice(-40).map((n) => ({ tipo: n.tipo, texto: n.texto, ts: n.ts, por: n.por })),
+    });
+  });
   app.get("/api/ia/conversas/:id/atividades", auth, (req, res) => {
     const c = chatVisivel(req, res); if (!c) return;
     const lista = [...(c.eng.atividades || [])];

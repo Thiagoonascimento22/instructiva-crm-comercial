@@ -31,6 +31,7 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
 | Pipeline rápido (só baixa o que mudou) | variável `CRM_INCREMENTAL` (`1` liga, `0` desliga) | sem a variável: ligado só em Toledo |
 | Senhas embaralhadas no banco | variável `SENHAS_EMBARALHADAS=1` | desligado: grava como antes (o login aceita as duas formas) |
 | Conferir a assinatura da Meta no webhook | variável `META_APP_SECRET` (só confere e anota) + `META_ASSINATURA_OBRIGATORIA=1` (passa a recusar) | sem as variáveis: não confere |
+| Gerente da unidade sem IA vê e treina a IA da outra | variável `PONTE_IA_GERENTES=1` nas **duas** unidades (com a ponte ligada) + o dono marca o gerente | desligado: nada muda |
 
 - **Postgres** (`server/armazem.js`): conversas, leads e índices gravados linha a linha, só o que mudou.
   A marca `/data/ARMAZENAMENTO.json` diz quem é a fonte. Para voltar aos arquivos, tire a variável
@@ -94,6 +95,13 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
 - **Nome igual em todo lugar** (v3.7.3): mudar o nome de alguém em Configurações › Equipe & Acessos (ou o próprio nome)
   muda junto no painel, na TV e nas vendas, inclusive nas antigas. O nome antigo vira apelido: venda que chegar de fora
   com ele cai na mesma pessoa. Pra mostrar um nome diferente só no painel: Vendas › Gerenciar › Equipe & metas.
+- **IA vista das duas unidades** (v3.8, `server/ponte.js`): na unidade sem a IA (Jesuítas), o dono marca em
+  Configurações › Equipe & Acessos › Editar o gerente: "Vê e treina a IA de Toledo". Esse gerente passa a ter, no próprio
+  CRM, Treinar a IA, o Pipeline IA e a conversa inteira de cada lead da IA (com fotos e áudios), tudo buscado na hora em
+  Toledo pela ponte, sem login lá. Ele muda o treino (o que a IA sabe e fala, materiais, cursos, dúvidas), mas não liga ou
+  desliga IA, não cria nem apaga IA, não mexe no cérebro, não move lead nem responde cliente: Toledo só aceita dele uma
+  lista fechada de ações (o resto volta "só dá pra fazer no CRM de Toledo"). Abrir a conversa não marca como lida.
+  Em Toledo os gerentes continuam vendo tudo como antes.
 - **Cérebro da IA** (Treinar a IA › Cérebro da IA): o cérebro de cada IA (salvo com o treinamento) e o das análises.
   Chaves: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (variável ou
   colada na tela). O OpenRouter dá acesso a DeepSeek, Grok, Qwen, Mistral, Llama etc. com uma chave só.

@@ -64,7 +64,7 @@ function registrarErroMidia(etapa, msg) {
 }
 function registrarOkMidia() { SAUDE_MIDIA.ultimoOkEm = Date.now(); SAUDE_MIDIA.falhasSeguidas = 0; }
 
-export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoConversa, app, getDb, saveDB, saveSoon, proximoId, auth, gerenteOnly, MEDIA_DIR, fs, path }) {
+export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoConversa, app, getDb, saveDB, saveSoon, proximoId, auth, gerenteOnly, MEDIA_DIR, fs, path, aoMontarPonte }) {
   // O index.js REATRIBUI o objeto db dentro de loadDB(). Por isso resolvemos
   // o db dinamicamente via Proxy: todo acesso db.x lê/escreve no objeto atual.
   const db = new Proxy({}, {
@@ -4473,7 +4473,8 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
   });
 
   /* serve a mídia recebida do lead (foto, áudio, vídeo, documento) pro frontend */
-  app.get("/api/oficial/chats/:id/midia/:mid", auth, async (req, res) => {
+  // v3.8: o mesmo arquivo pelo caminho da IA (o gerente da outra unidade vê as fotos e áudios pela ponte)
+  app.get(["/api/oficial/chats/:id/midia/:mid", "/api/ia/conversas/:id/midia/:mid"], auth, async (req, res) => {
     if (!MEDIA_DIR || !fs || !path) return res.status(404).end();
     const db = getDb();
     const chat = db.waChats[req.params.id];
@@ -6382,6 +6383,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     kb: () => conhecimento,
   });
   ponte = instalarPonte({ app, db, salvar, auth, gerenteOnly, podeReceberLeads, pesoDe, acharNumero, acharChatTolerante, acharOuCriarChat, eng: () => engenharia });
+  if (aoMontarPonte) aoMontarPonte(ponte.ponteIA); // v3.8: gerente autorizado vê e treina a IA da outra unidade
   instalarArquivoNumero({ app, db, salvar, dataDir: path.dirname(MEDIA_DIR), chaveOk: (req) => ponte.chaveOk(req) });
   conhecimento = instalarConhecimento({ app, auth, gerenteOnly, dataDir: path.dirname(MEDIA_DIR), chaves: () => engenharia.chaves(), db, salvar });
   instalarRotasClara({ app, db, salvar, auth, gerenteOnly, podeVerVend, eng: engenharia, kb: conhecimento, vendas: vendasMod, ESTADOS_IA });

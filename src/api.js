@@ -168,6 +168,14 @@ export const api = {
   engMeusAvisos: () => req("GET", "/api/eng/meus-avisos"),
   engMinhaFila: () => req("GET", "/api/eng/minha-fila"),
   ondeIA: () => req("GET", "/api/eng/onde-ia"),
+  // v3.8: conversa da IA da outra unidade (pela ponte), só pra ler
+  iaConversa: (id) => req("GET", "/api/ia/conversas/" + encodeURIComponent(id) + "/mensagens"),
+  iaMidiaBlob: async (chatId, mid) => {
+    const t = getToken();
+    const res = await fetch("/api/ia/conversas/" + encodeURIComponent(chatId) + "/midia/" + encodeURIComponent(mid), { headers: t ? { Authorization: "Bearer " + t } : {} });
+    if (!res.ok) { let e = "Erro " + res.status; try { const j = await res.json(); e = j.error || e; } catch (_) {} throw new Error(e); }
+    return URL.createObjectURL(await res.blob());
+  },
   engAvisoLido: (id) => req("POST", "/api/eng/avisos/" + encodeURIComponent(id) + "/lido"),
   engPipeline: (dias, campanhaId) => req("GET", "/api/eng/pipeline?dias=" + (dias || 30) + (campanhaId ? "&campanhaId=" + encodeURIComponent(campanhaId) : "")),
   engMetricas: (dias, campanhaId) => req("GET", "/api/eng/metricas?dias=" + (dias || 30) + (campanhaId ? "&campanhaId=" + encodeURIComponent(campanhaId) : "")),

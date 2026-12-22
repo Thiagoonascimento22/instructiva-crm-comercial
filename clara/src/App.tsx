@@ -49,6 +49,9 @@ function Painel() {
 function Layout({ ctx }: { ctx: Ctx }) {
   return <div className="flex h-full">
     <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      {ctx.empresa.visitante && <div className="shrink-0 border-b border-linha bg-painel px-4 py-2 text-[12.5px] text-suave">
+        Esta é a IA da <b className="font-semibold text-tinta">{ctx.empresa.nome}</b>, que fica no outro CRM. Daqui você lê as conversas e muda o treino. Ligar ou desligar a IA, o cérebro e o funil ficam com quem está lá.
+      </div>}
       <div className="relative min-h-0 flex-1">
         <ProtecaoTela>
         <Routes>

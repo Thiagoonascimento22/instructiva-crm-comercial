@@ -318,7 +318,11 @@ export function instalarPonte(ctx) {
     out.daOutraUnidade = nomeOutra;
     return out;
   }
-  app.get("/api/eng/onde-ia", auth, (req, res) => res.json({ iaAqui: iaAqui(), unidadeIA: iaAqui() ? UNIDADE : nomeOutra }));
+  // v3.8: iaRemota = este gerente vê e treina a IA da outra unidade daqui; podeLiberarIA = o dono pode marcar quem vê
+  app.get("/api/eng/onde-ia", auth, (req, res) => res.json({
+    iaAqui: iaAqui(), unidadeIA: iaAqui() ? UNIDADE : nomeOutra,
+    iaRemota: ponteIA.podeIAremota(req.user), podeLiberarIA: ponteIA.podeLiberar(), souDono: !!req.user.dono,
+  }));
 
   // painel: situação da ponte + liga/desliga vendedor da outra unidade
   app.get("/api/eng/ponte", auth, gerenteOnly, (req, res) => res.json({
@@ -336,6 +340,90 @@ export function instalarPonte(ctx) {
     } catch (e) { res.status(502).json({ error: "Não consegui falar com " + nomeOutra + ": " + e.message }); }
   });
 
+  /* ================= v3.8: gerente autorizado vê e treina a IA da outra unidade ================= */
+  // Interruptor por unidade: PONTE_IA_GERENTES=1 (desligado = nada muda) e a ponte ligada.
+  // Na unidade SEM a IA (Jesuítas): o dono marca, gerente por gerente, quem vê a IA (u.iaPonte).
+  //   Pra essas pessoas, todo /api/ia/... (telas da Clara, conversas, mídias) vai pra unidade da IA pela ponte.
+  // Na unidade COM a IA (Toledo): aceita esse repasse como "gerente visitante", que LÊ tudo da IA
+  //   (funil, conversas, treino, métricas) e só MUDA o treino (o que a IA sabe e fala).
+  //   Nunca: cérebro/chaves, ligar/desligar ou criar/apagar IA, mover lead, responder cliente.
+  const iaGerentesLigado = () => process.env.PONTE_IA_GERENTES === "1" && ativa();
+  const repassaIA = () => iaGerentesLigado() && !iaAqui();
+  const podeIAremota = (u) => !!(u && u.ativo && u.role === "gerente" && u.iaPonte && repassaIA());
+  const msgErro = (m) => ({ error: m, erro: m, mensagem: m });
+
+  const ESCRITA_VISITANTE = [
+    ["PATCH", /^\/api\/ia\/agentes\/[^/]+$/],
+    ["POST", /^\/api\/ia\/agentes\/[^/]+\/(simular|preencher)$/],
+    ["POST", /^\/api\/ia\/conhecimento(\/(arquivo|url|testar-busca))?$/],
+    ["POST", /^\/api\/ia\/conhecimento\/[^/]+\/reprocessar$/],
+    ["POST", /^\/api\/ia\/conhecimento\/lacunas\/[^/]+\/responder$/],
+    ["PATCH", /^\/api\/ia\/conhecimento\/(lacunas\/)?[^/]+$/],
+    ["DELETE", /^\/api\/ia\/conhecimento\/[^/]+$/],
+    ["POST", /^\/api\/ia\/produtos$/],
+    ["PATCH", /^\/api\/ia\/produtos\/[^/]+$/],
+    ["DELETE", /^\/api\/ia\/produtos\/[^/]+$/],
+  ];
+  function visitantePode(metodo, caminho) {
+    if (!/^\/api\/ia\/[a-z]/.test(caminho) || /\.\.|\/\/|%2e|%2f/i.test(caminho)) return false;
+    if (/^\/api\/ia\/cerebro(\/|$)/.test(caminho)) return false;
+    if (metodo === "GET") return true;
+    return ESCRITA_VISITANTE.some(([m, re]) => m === metodo && re.test(caminho));
+  }
+  // lado da IA: quem chegou pela ponte com x-ponte-usuario. Devolve { user } ou { erro, msg }; null = não é visita.
+  function visitaIA(req) {
+    if (!req.headers["x-ponte-usuario"]) return null;
+    if (!iaGerentesLigado() || !iaAqui() || !chaveOk(req)) return { erro: 403, msg: "A visita pela ponte está desligada nesta unidade." };
+    const caminho = String(req.originalUrl || "").split("?")[0];
+    if (!visitantePode(req.method, caminho)) return { erro: 403, msg: `Isso só dá pra fazer no CRM de ${UNIDADE === "toledo" ? "Toledo" : "Jesuítas"}. Daí você vê as conversas e muda o treino da IA.` };
+    let v = null;
+    try { v = JSON.parse(Buffer.from(String(req.headers["x-ponte-usuario"]), "base64").toString("utf8")); } catch (_) { v = null; }
+    if (!v || !v.id) return { erro: 400, msg: "Visita sem identificação." };
+    // o que a tela da IA manda junto ao salvar o treino, mas o visitante não pode mudar
+    if (req.method === "PATCH" && /^\/api\/ia\/agentes\//.test(caminho) && req.body && typeof req.body === "object") {
+      delete req.body.modelo; delete req.body.ativo; delete req.body.padrao;
+    }
+    return { user: { id: PREFIXO + String(v.id).slice(0, 60), nome: String(v.nome || "Gerente").slice(0, 80) + " (" + nomeOutra + ")", login: "", role: "gerente", ativo: true, visitanteIA: true } };
+  }
+  function lerCorpoCru(req, limite) {
+    return new Promise((ok, falha) => {
+      const partes = []; let n = 0;
+      req.on("data", (c) => { n += c.length; if (n > limite) { falha(new Error("Arquivo grande demais")); req.destroy(); } else partes.push(c); });
+      req.on("end", () => ok(Buffer.concat(partes)));
+      req.on("error", falha);
+    });
+  }
+  // lado sem a IA: repassa o pedido do gerente autorizado pra unidade da IA
+  async function repassarIA(req, res, next) {
+    if (!podeIAremota(req.user)) return next();
+    const caminho = String(req.originalUrl || "");
+    const so = caminho.split("?")[0];
+    if (!visitantePode(req.method, so)) return res.status(403).json(msgErro(`Isso só dá pra fazer no CRM de ${nomeOutra}. Daqui você vê as conversas e muda o treino da IA.`));
+    const headers = { "x-ponte-chave": CHAVE, "x-ponte-usuario": Buffer.from(JSON.stringify({ id: req.user.id, nome: req.user.nome })).toString("base64") };
+    let body;
+    try {
+      if (req.method !== "GET") {
+        const ct = String(req.headers["content-type"] || "");
+        if (/application\/json/i.test(ct)) { headers["Content-Type"] = "application/json"; body = JSON.stringify(req.body == null ? {} : req.body); }
+        else { body = await lerCorpoCru(req, 30 * 1024 * 1024); if (ct) headers["Content-Type"] = ct; }
+      }
+    } catch (e) { return res.status(413).json(msgErro(e.message)); }
+    const demorado = /\/(simular|preencher|arquivo|url|reprocessar)$/.test(so);
+    try {
+      const r = await fetch(URL_OUTRA + caminho, { method: req.method, headers, body, signal: AbortSignal.timeout(demorado ? 180000 : 30000) });
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (r.status === 401) return res.status(503).json(msgErro(`O CRM de ${nomeOutra} ainda não liberou a IA pela ponte.`));
+      res.status(r.status);
+      for (const h of ["content-type", "content-disposition"]) { const v = r.headers.get(h); if (v) res.setHeader(h, v); }
+      res.setHeader("Cache-Control", "no-store");
+      res.end(buf);
+    } catch (e) {
+      res.status(502).json(msgErro(`Não consegui falar com o CRM de ${nomeOutra} agora (${e.name === "TimeoutError" ? "demorou demais" : e.message}). Tente de novo.`));
+    }
+  }
+  const ponteIA = { repassa: repassaIA, repassar: repassarIA, visita: visitaIA, podeIAremota, podeLiberar: repassaIA };
+  if (iaGerentesLigado()) log(iaAqui() ? `gerentes de ${nomeOutra} autorizados podem ver e treinar a IA daqui` : `gerentes autorizados veem e treinam a IA de ${nomeOutra}`);
+
   if (ativa()) log(`LIGADA nesta unidade (${UNIDADE || "?"}) ⇄ ${nomeOutra}`);
-  return { chaveOk, ativa, ehRemoto, remotosElegiveis, abertosRemoto, enviarLead, retirar, noEnvioVendedor, filtroEntrada, sincronizar, nomeOutra, transferir, iaAqui, daUnidadeDaIA, traduzirDistribuicao };
+  return { chaveOk, ativa, ehRemoto, remotosElegiveis, abertosRemoto, enviarLead, retirar, noEnvioVendedor, filtroEntrada, sincronizar, nomeOutra, transferir, iaAqui, daUnidadeDaIA, traduzirDistribuicao, ponteIA };
 }

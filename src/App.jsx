@@ -365,7 +365,11 @@ export default function App() {
   useEffect(() => { try { localStorage.setItem("instructiva_view", view); } catch (e) {} }, [view]);
   const [waTarget, setWaTarget] = useState(null);
   const [iaAqui, setIaAqui] = useState(true);
-  useEffect(() => { api.ondeIA().then((r) => { const v = !(r && r.iaAqui === false); IA_NA_UNIDADE = v; setIaAqui(v); }).catch(() => {}); }, []);
+  // v3.8: gerente autorizado pelo dono vê e treina daqui a IA da outra unidade (tudo vai pela ponte)
+  const [iaRemota, setIaRemota] = useState(false);
+  const [conversaIA, setConversaIA] = useState(null);
+  useEffect(() => { api.ondeIA().then((r) => { const v = !(r && r.iaAqui === false); IA_NA_UNIDADE = v; setIaAqui(v); setIaRemota(!v && !!(r && r.iaRemota)); }).catch(() => {}); }, []);
+  const telasIA = iaAqui || iaRemota;
   // v3.2: vários pipelines (submenu do Pipeline)
   const [pipelineAtual, setPipelineAtualSt] = useState(() => { try { return localStorage.getItem("instructiva_pipeline") || "principal"; } catch (_) { return "principal"; } });
   const [pipelines, setPipelines] = useState([]);
@@ -375,7 +379,7 @@ export default function App() {
   function abrirPipeline(id) { try { localStorage.setItem("instructiva_pipeline", id); } catch (_) {} setPipelineAtualSt(id); }
   useEffect(() => { if (user && !user.precisaOnboarding) api.ofPipelines().then((l) => setPipelines(Array.isArray(l) ? l : [])).catch(() => {}); }, [user]);
   useEffect(() => { if (view === "engenharia") setView("treinarIA"); else if (view === "baseleads") setView("crm"); else if (view === "cerebroIA") abrirCerebro(); }, [view]);
-  useEffect(() => { if (!iaAqui && (view === "treinarIA" || view === "funilIA" || view === "cerebroIA")) setView("metricasIA"); }, [iaAqui, view]);
+  useEffect(() => { if ((!telasIA && (view === "treinarIA" || view === "funilIA")) || (!iaAqui && view === "cerebroIA")) setView("metricasIA"); }, [iaAqui, telasIA, view]);
   // v3.1: link do aviso no WhatsApp (?chat=...) abre a conversa direto
   useEffect(() => {
     try {
@@ -547,7 +551,7 @@ export default function App() {
       tela("analiseia") && mod("caixa") && { k: "analiseia", ic: I.brilho, label: "Análise IA" },
     ] },
     { t: "Inteligência", itens: [
-      isGer && mod("disparo") && iaAqui && { k: "treinarIA", ic: I.spark, label: "Treinar a IA" },
+      isGer && mod("disparo") && telasIA && { k: "treinarIA", ic: I.spark, label: "Treinar a IA" },
       isGer && mod("disparo") && { k: "metricasIA", ic: I.trend, label: "Métricas da IA" },
     ] },
     { t: "Gestão", itens: [
@@ -567,7 +571,8 @@ export default function App() {
     : (titulos[view] || { t: "", s: "" });
   // a tela da Clara pede pra abrir algo do CRM (conversa, regras de quem recebe, números…)
   function abrirDoClara(destino, id) {
-    if (destino === "conversa" && id) { setWaTarget({ chatId: id, numero: String(id).split("::").pop(), canal: "oficial" }); setView("whatsapp"); }
+    if (destino === "conversa" && id && iaRemota) setConversaIA(id); // v3.8: a conversa mora na outra unidade: abre só pra ler
+    else if (destino === "conversa" && id) { setWaTarget({ chatId: id, numero: String(id).split("::").pop(), canal: "oficial" }); setView("whatsapp"); }
     else if (destino === "equipe") setPassagemIA(true);
     else if (destino === "integracoes") setView("numeros");
     else if (destino === "campanhas") setView("disparo");
@@ -613,7 +618,7 @@ export default function App() {
             <div key={g.t} className="nav-grupo">
               <div className="nav-grupo-t">{g.t}</div>
               {g.itens.map((it) => it.sub
-                ? <NavPipelines key={it.k} ic={it.ic} label={it.label} pipelines={iaAqui ? pipelines : (pipelines || []).filter((p) => p.tipo !== "ia")} setPipelines={setPipelines} atual={view === "crm" ? pipelineAtual : view === "funilIA" ? "ia" : null} isGer={isGer} showToast={showToast}
+                ? <NavPipelines key={it.k} ic={it.ic} label={it.label} pipelines={iaRemota ? (pipelines || []).map((p) => (p.tipo === "ia" ? { ...p, total: 0 } : p)) : telasIA ? pipelines : (pipelines || []).filter((p) => p.tipo !== "ia")} setPipelines={setPipelines} atual={view === "crm" ? pipelineAtual : view === "funilIA" ? "ia" : null} isGer={isGer} showToast={showToast}
                     onAbrir={(p) => { if (p.tipo === "ia") setView("funilIA"); else { abrirPipeline(p.id); setView("crm"); } }} />
                 : <NavBtn key={it.k} ic={it.ic} label={it.label} badge={it.badge} active={view === it.k} onClick={() => { if (it.k === "treinarIA") setRotaTreinar("/"); setView(it.k); }} />)}
             </div>
@@ -664,6 +669,7 @@ export default function App() {
           {view === "treinarIA" && isGer && <ClaraFrame key={rotaTreinar} rota={rotaTreinar} onAbrir={abrirDoClara} />}
           {view === "funilIA" && tela("funilIA") && <ClaraFrame rota="/funil" onAbrir={abrirDoClara} />}
           {view === "metricasIA" && isGer && <Suspense fallback={<Carregando />}><MetricasIA showToast={showToast} onCerebro={abrirCerebro} onAbrirConversa={(id) => abrirDoClara("conversa", id)} iaAqui={iaAqui} /></Suspense>}
+          {conversaIA && <ConversaIAPonte id={conversaIA} onClose={() => setConversaIA(null)} />}
           {passagemIA && <ModalPassagemIA onClose={() => setPassagemIA(false)} showToast={showToast} onAbrir={(id) => { setPassagemIA(false); abrirDoClara("conversa", id); }} />}
           {view === "disparo" && tela("disparo") && mod("disparo") && <OficialDisparo isGer={isGer} showToast={showToast} preset={disparoPreset} onPresetUsado={() => setDisparoPreset(null)} />}
           {view === "numeros" && isGer && mod("numeros") && <OficialNumeros showToast={showToast} />}
@@ -929,6 +935,60 @@ function ClaraFrame({ rota, onAbrir }) {
     return () => { window.removeEventListener("message", receber); obs.disconnect(); };
   }, [onAbrir]);
   return <iframe ref={ref} className="clara-frame" title="Clara" src={"/ia" + rota} />;
+}
+
+/* v3.8: conversa da IA que mora na outra unidade — só pra ler (chega pela ponte; não marca como lida lá) */
+function ConversaIAPonte({ id, onClose }) {
+  const [d, setD] = useState(null);
+  const [erro, setErro] = useState("");
+  const fimRef = useRef(null);
+  useEffect(() => {
+    let vivo = true;
+    setD(null); setErro("");
+    api.iaConversa(id).then((r) => { if (vivo) setD(r); }).catch((e) => { if (vivo) setErro(e.message || "Não consegui abrir a conversa"); });
+    return () => { vivo = false; };
+  }, [id]);
+  useEffect(() => { if (d && fimRef.current) fimRef.current.scrollIntoView({ block: "end" }); }, [d]);
+  useEffect(() => { const esc = (e) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", esc); return () => window.removeEventListener("keydown", esc); }, [onClose]);
+  const hora = (ts) => (ts ? new Date(ts).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
+  const texto = (m) => m.tipo === "ligacao" ? "📞 Ligação" : m.template && !m.content ? "📨 Modelo: " + m.template : (m.content || m.transcricao || "");
+  return (
+    <Portal>
+      <div className="modal" onClick={(e) => e.target === e.currentTarget && onClose()}>
+        <div className="modal-box" style={{ width: "min(720px, calc(100vw - 32px))", maxWidth: "none", display: "flex", flexDirection: "column", maxHeight: "calc(100vh - 48px)" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "14px 18px 8px" }}>
+            <h3 style={{ margin: 0, fontSize: 17, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{d ? (d.nome && d.nome !== d.numero ? d.nome + " · " : "") + (d.numero || "") : "Conversa da IA"}</h3>
+            <button className="crm-x" onClick={onClose} aria-label="Fechar" style={{ flexShrink: 0 }}>✕</button>
+          </div>
+          {d && (
+            <div style={{ padding: "0 18px 10px", fontSize: 13, color: "var(--muted)" }}>
+              {d.vendedorNome ? <>Com <b>{d.vendedorNome}</b> · </> : null}Só leitura: quem responde é a IA ou o vendedor dono do lead.
+              {d.nota && d.nota.resumo ? <div style={{ marginTop: 8, padding: "8px 10px", border: "1px solid var(--line)", borderRadius: 10, color: "var(--text)" }}><b>Nota da IA:</b> {d.nota.resumo}</div> : null}
+            </div>
+          )}
+          <div className="wa-msgs" style={{ flex: 1, minHeight: 240, overflowY: "auto", borderTop: "1px solid var(--line)" }}>
+            {!d && !erro && <div style={{ padding: 30, textAlign: "center" }}><span className="spin" /></div>}
+            {erro && <div style={{ padding: 24, textAlign: "center", color: "var(--muted)" }}>{erro}</div>}
+            {d && d.mensagens.length === 0 && <div style={{ padding: 24, textAlign: "center", color: "var(--muted)" }}>Essa conversa ainda não tem mensagens.</div>}
+            {d && d.mensagens.map((m, i) => (
+              <div key={i} className={"wa-bubble " + (m.role === "me" ? "me" : "them") + (m.tipo && !["text", "ligacao"].includes(m.tipo) ? " com-midia" : "")}>
+                {m.porIA && m.role === "me" ? <div style={{ fontSize: 11, fontWeight: 700, opacity: 0.75, marginBottom: 2 }}>{m.iaNome || "IA"}</div> : null}
+                {m.tipo && !["text", "ligacao"].includes(m.tipo) && m.mid ? (
+                  <>
+                    <MidiaMsg chatId={d.id} m={m} carregar={api.iaMidiaBlob} />
+                    {m.caption ? <div className="midia-cap">{m.caption}</div> : null}
+                    {m.tipo === "audio" && m.transcricao ? <div className="midia-cap">“{m.transcricao}”</div> : null}
+                  </>
+                ) : texto(m)}
+                <span className="t">{hora(m.ts)}</span>
+              </div>
+            ))}
+            <div ref={fimRef} />
+          </div>
+        </div>
+      </div>
+    </Portal>
+  );
 }
 
 /* v3.5: distribuição dos leads da IA (quem recebe, ao vivo, regras que salvam sozinhas) */
@@ -1219,7 +1279,12 @@ function UserForm({ user, todosUsuarios, onClose, onSaved }) {
     podeResponder: user?.podeResponder || false,
     lideradosIds: Array.isArray(user?.lideradosIds) ? user.lideradosIds : [],
     alertasEquipe: user ? (user.alertasEquipe !== undefined ? user.alertasEquipe !== false : !user.oficialAtivo) : true,
+    iaPonte: !!user?.iaPonte,
   });
+  // v3.8: só o dono marca quais gerentes veem e treinam a IA da outra unidade (aparece só onde a IA não mora)
+  const [ondeIA, setOndeIA] = useState(null);
+  useEffect(() => { if (!novo) api.ondeIA().then(setOndeIA).catch(() => {}); }, [novo]);
+  const liberaIA = !!(ondeIA && ondeIA.podeLiberarIA && ondeIA.souDono);
   // outros vendedores (que não o próprio) pra escolher quem ele lidera
   const outrosVend = (todosUsuarios || []).filter((u) => u.role === "vendedor" && (!user || u.id !== user.id));
   const toggleLiderado = (id) => setF((s) => ({ ...s, lideradosIds: s.lideradosIds.includes(id) ? s.lideradosIds.filter((x) => x !== id) : [...s.lideradosIds, id] }));
@@ -1242,6 +1307,7 @@ function UserForm({ user, todosUsuarios, onClose, onSaved }) {
       } else {
         const dados = { nome: f.nome, role: f.role, ativo: f.ativo };
         if (f.role === "gerente") dados.alertasEquipe = f.alertasEquipe;
+        if (f.role === "gerente" && liberaIA) dados.iaPonte = f.iaPonte;
         if (f.login.trim() && f.login.trim() !== (user.login || "")) dados.login = f.login.trim();
         if (f.senha) dados.senha = f.senha;
         if (f.role === "vendedor") { dados.podeResponder = f.podeResponder; dados.lideradosIds = f.lideradosIds; }
@@ -1283,6 +1349,12 @@ function UserForm({ user, todosUsuarios, onClose, onSaved }) {
             <label style={{ display: "flex", alignItems: "flex-start", gap: 9, fontSize: 14, cursor: "pointer", padding: "4px 0" }}>
               <input type="checkbox" checked={f.alertasEquipe} onChange={(e) => set("alertasEquipe", e.target.checked)} style={{ width: 17, height: 17, marginTop: 2, flexShrink: 0 }} />
               <span>Recebe os alertas da IA de toda a equipe <span style={{ color: "var(--faint)", fontWeight: 400 }}>— lead sem atendimento, IA sem saldo, IA que não respondeu. Desmarque pra quem também vende e só quer os avisos dos próprios leads.</span></span>
+            </label>
+          )}
+          {f.role === "gerente" && !novo && liberaIA && (
+            <label style={{ display: "flex", alignItems: "flex-start", gap: 9, fontSize: 14, cursor: "pointer", padding: "4px 0" }}>
+              <input type="checkbox" checked={f.iaPonte} onChange={(e) => set("iaPonte", e.target.checked)} style={{ width: 17, height: 17, marginTop: 2, flexShrink: 0 }} />
+              <span>Vê e treina a IA de {ondeIA.unidadeIA} <span style={{ color: "var(--faint)", fontWeight: 400 }}>— daqui mesmo: todas as conversas da IA, o funil, as métricas e o treino. Não liga nem desliga a IA e não mexe no cérebro.</span></span>
             </label>
           )}
           {f.role === "vendedor" && (
@@ -1498,7 +1570,7 @@ function Config({ user, setUser, showToast, isGer, ehDono, modulos, onModulosSal
    MÍDIA (áudio / imagem / vídeo / documento dentro da conversa)
    ============================================================ */
 function rotuloMidia(t) { return t === "audio" ? "áudio" : t === "image" ? "foto" : t === "video" ? "vídeo" : t === "sticker" ? "figurinha" : "arquivo"; }
-function MidiaMsg({ chatId, m }) {
+function MidiaMsg({ chatId, m, carregar }) {
   const [url, setUrl] = useState(null);
   const [erro, setErro] = useState(false);
   const [carregando, setCarregando] = useState(true);
@@ -1506,7 +1578,7 @@ function MidiaMsg({ chatId, m }) {
   useEffect(() => {
     let vivo = true, local = null;
     setCarregando(true); setErro(false);
-    api.midiaBlob(chatId, m.mid)
+    (carregar || api.midiaBlob)(chatId, m.mid)
       .then((u) => { if (!vivo) { URL.revokeObjectURL(u); return; } local = u; setUrl(u); setCarregando(false); })
       .catch(() => { if (vivo) { setErro(true); setCarregando(false); } });
     return () => { vivo = false; if (local) URL.revokeObjectURL(local); };

@@ -135,6 +135,8 @@ export default function Treinamento({ ctx }: { ctx: Ctx }) {
   const [versaoCursos, setVersaoCursos] = useState(0);
   const [novaIA, setNovaIA] = useState(false);
   const admin = ctx.empresa.papel === 'admin';
+  // v3.8: gerente da outra unidade (pela ponte): muda o treino, mas não liga/desliga, não cria/apaga IA nem mexe no cérebro
+  const visitante = !!ctx.empresa.visitante;
   const rolagem = useRef<HTMLDivElement>(null);
 
   const carregarResumo = useCallback(() => api('/api/conhecimento/resumo/geral').then(setResumo).catch(() => {}), []);
@@ -156,7 +158,7 @@ export default function Treinamento({ ctx }: { ctx: Ctx }) {
 
   const avaliacao = useMemo(() => avaliar(sel, resumo), [sel, resumo]);
   const pedida = params.get('etapa') as IdEtapa | null;
-  const etapa: IdEtapa = pedida && ETAPAS.some(e => e.id === pedida) ? pedida : 'identidade';
+  const etapa: IdEtapa = pedida && ETAPAS.some(e => e.id === pedida) && !(visitante && pedida === 'cerebro') ? pedida : 'identidade';
   const irPara = (id: IdEtapa) => { setParams(p => { const n = new URLSearchParams(p); n.set('etapa', id); return n; }, { replace: true }); rolagem.current?.scrollTo({ top: 0 }); };
 
   const mudar = (caminho: string, valor: any) => {
@@ -263,13 +265,13 @@ export default function Treinamento({ ctx }: { ctx: Ctx }) {
     largura="cheia">
 
     <div className="flex h-full min-h-0 flex-col">
-    <BarraIAs agentes={agentes} selId={sel.id} modelos={modelos} admin={admin} trocar={trocarAgente} ligar={ligarIA} nova={abrirNovaIA} />
+    <BarraIAs agentes={agentes} selId={sel.id} modelos={modelos} admin={admin && !visitante} trocar={trocarAgente} ligar={ligarIA} nova={abrirNovaIA} />
     <div className="flex min-h-0 flex-1">
       {/* Trilha do treinamento */}
       <nav aria-label="Etapas do treinamento" className="fino relative w-[276px] shrink-0 overflow-y-auto border-r border-linha bg-painel px-3.5 py-5 max-lg:hidden">
         <Nivel total={avaliacao.total} proxima={avaliacao.proxima} irPara={irPara} />
         <div className="mt-5 space-y-5">
-          {GRUPOS.map(g => <div key={g.titulo}>
+          {(visitante ? GRUPOS.map(g => ({ ...g, etapas: g.etapas.filter(e => e.id !== 'cerebro') })) : GRUPOS).map(g => <div key={g.titulo}>
             <div className="mb-1.5 px-2.5 text-[10.5px] font-semibold tracking-[0.1em] text-apagado uppercase">{g.titulo}</div>
             <div className="space-y-0.5">{g.etapas.map(e => <ItemEtapa key={e.id} e={e} ativa={e.id === etapa} nota={avaliacao.etapas[e.id]} lacunas={e.id === 'lacunas' ? resumo?.lacunas : undefined} irPara={() => irPara(e.id)} />)}</div>
           </div>)}
@@ -280,7 +282,7 @@ export default function Treinamento({ ctx }: { ctx: Ctx }) {
         {/* Celular e tablet: etapas em linha */}
         <div className="fino flex shrink-0 gap-1.5 overflow-x-auto border-b border-linha bg-painel px-4 py-2.5 lg:hidden">
           <span className="num flex shrink-0 items-center rounded-full px-2.5 text-xs font-semibold text-white" style={{ background: 'var(--grad-marca)' }}>{avaliacao.total}%</span>
-          {ETAPAS.map(e => { const n = avaliacao.etapas[e.id]; return <button key={e.id} onClick={() => irPara(e.id)}
+          {ETAPAS.filter(e => !(visitante && e.id === 'cerebro')).map(e => { const n = avaliacao.etapas[e.id]; return <button key={e.id} onClick={() => irPara(e.id)}
             className={`flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium ${e.id === etapa ? 'border-acento/50 bg-acento/10 text-acento' : 'border-linha text-suave'}`}>
             {n && n.pontos >= n.max ? <CheckCircle2 size={13} className="text-ok" /> : <e.icone size={13} />}{e.nome}</button>; })}
         </div>
@@ -323,7 +325,7 @@ export default function Treinamento({ ctx }: { ctx: Ctx }) {
               </Grupo>
               <Grupo titulo="Esta IA no painel" texto="O nome interno só aparece aqui, para diferenciar as IAs. O cliente não vê.">
                 {I('nome', 'Nome interno da IA', 'Ex.: IA Vendas, IA Black Friday', true)}
-                <OndeAtende ia={salvo} total={agentes.length} admin={admin} tornarPadrao={tornarPadrao} excluir={excluirIA} novaIA={abrirNovaIA} />
+                <OndeAtende ia={salvo} total={agentes.length} admin={admin && !visitante} tornarPadrao={tornarPadrao} excluir={excluirIA} novaIA={abrirNovaIA} />
               </Grupo>
             </>}
 
@@ -429,7 +431,7 @@ export default function Treinamento({ ctx }: { ctx: Ctx }) {
 
             {etapa === 'avancado' && <>
               <Grupo titulo="Ligada ou desligada" texto="Muda na hora, sem precisar salvar. Também dá para ligar e desligar no cartão da IA, lá no topo.">
-                <Chave ligado={!!salvo.ativo} mudar={x => ligarIA(salvo, x)} desabilitado={!admin} rotulo={salvo.ativo ? `${salvo.nome} está ligada` : `${salvo.nome} está desligada`}
+                <Chave ligado={!!salvo.ativo} mudar={x => ligarIA(salvo, x)} desabilitado={!admin || visitante} rotulo={salvo.ativo ? `${salvo.nome} está ligada` : `${salvo.nome} está desligada`}
                   descricao={salvo.ativo ? 'Conversa com quem responder aos disparos feitos com ela.' : 'Não responde ninguém e não aparece para escolher no disparo.'} />
               </Grupo>
               <Grupo titulo="Cérebro da IA" texto="Qual inteligência ela usa agora fica no passo Cérebro da IA, com preço, teste e chaves.">
@@ -475,7 +477,7 @@ export default function Treinamento({ ctx }: { ctx: Ctx }) {
     </div>
 
     {admin && <PreencherComIA aberto={preencher} fechar={() => setPreencher(false)} agenteId={sel.id} valor={v} mudar={mudar} aoCriarCursos={() => { carregarResumo(); setVersaoCursos(x => x + 1); }} />}
-    {admin && <ModalNovaIA aberto={novaIA} fechar={() => setNovaIA(false)} base={salvo}
+    {admin && !visitante && <ModalNovaIA aberto={novaIA} fechar={() => setNovaIA(false)} base={salvo}
       criada={a => { setNovaIA(false); carregarAgentes(a.id); irPara('identidade');
         toast({ titulo: `${a.nome} criada`, texto: 'Treine ela, ligue no cartão do topo e escolha ela na hora de disparar com a IA.', tipo: 'ok' }); }} />}
 

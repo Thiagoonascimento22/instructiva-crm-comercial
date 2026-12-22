@@ -54,7 +54,7 @@ app.use((req, res, next) => {
 // Versão do sistema — pra CONFIRMAR qual código está no ar (abra /api/versao no navegador).
 // Se aqui aparecer a versão nova mas o bug continuar, o problema é outro; se aparecer
 // uma versão antiga (ou 404), o deploy não subiu de verdade.
-const VERSAO_SISTEMA = "v3.7.3-nome-nas-vendas";
+const VERSAO_SISTEMA = "v3.8-ia-nas-duas";
 const SENHAS_EMBARALHADAS = process.env.SENHAS_EMBARALHADAS === "1"; // v3.7: interruptor por unidade
 
 // v3.0: armazém em Postgres (liga por unidade com ARMAZENAMENTO=postgres + DATABASE_URL).
@@ -874,9 +874,16 @@ function semSenha(u) {
   return resto;
 }
 
+// v3.8: preenchido pela ponte — gerente autorizado da outra unidade vê e treina a IA daqui (PONTE_IA_GERENTES=1)
+let ponteIA = null;
 function auth(req, res, next) {
   const t = (req.headers.authorization || "").replace("Bearer ", "").trim();
   const user = db.users.find((u) => u.token && u.token === t);
+  if (!user && ponteIA && req.headers["x-ponte-usuario"]) {
+    const v = ponteIA.visita(req);
+    if (v && v.user) { req.user = v.user; return next(); }
+    if (v && v.erro) return res.status(v.erro).json({ error: v.msg, erro: v.msg, mensagem: v.msg });
+  }
   if (!user || !user.ativo)
     return res.status(401).json({ error: "Não autenticado" });
   req.user = user;
@@ -902,6 +909,8 @@ function gerenteOuSuporte(req, res, next) {
     return res.status(403).json({ error: "Acesso restrito" });
   next();
 }
+// v3.8: na unidade sem a IA, o gerente que o dono autorizou usa as telas da IA da outra unidade (tudo em /api/ia vai pela ponte)
+app.use("/api/ia", (req, res, next) => (ponteIA && ponteIA.repassa() ? auth(req, res, () => ponteIA.repassar(req, res, next)) : next()));
 
 // v3.7: senha guardada embaralhada (scrypt): nem quem abre o banco consegue ler.
 // Interruptor por unidade: SENHAS_EMBARALHADAS=1. Desligado, grava como antes; o login aceita as duas formas sempre.
@@ -1040,6 +1049,8 @@ app.put("/api/users/:id", auth, gerenteOnly, (req, res) => {
   if (podeResponder !== undefined) u.podeResponder = !!podeResponder;
   // v3.5.11: gerente escolhe se recebe os alertas da IA de toda a equipe (sem marcar: quem está no rodízio não recebe)
   if (req.body && req.body.alertasEquipe !== undefined) u.alertasEquipe = !!req.body.alertasEquipe;
+  // v3.8: só o dono escolhe quais gerentes veem e treinam a IA da outra unidade
+  if (req.body && req.body.iaPonte !== undefined && req.user.dono) u.iaPonte = !!req.body.iaPonte && u.role === "gerente";
   // líder de equipe: lista de vendedores que este usuário pode ver/gerenciar
   if (req.body && req.body.lideradosIds !== undefined) {
     const arr = Array.isArray(req.body.lideradosIds) ? req.body.lideradosIds : [];
@@ -2665,6 +2676,7 @@ const canalOficial = instalarCanalOficial({
   MEDIA_DIR,
   fs,
   path,
+  aoMontarPonte: (p) => { ponteIA = p || null; },
 });
 
 /* ============================================================
