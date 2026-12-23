@@ -112,6 +112,11 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
   buscar, tirar quem entrou por engano, pôr número na mão e procurar xingamento nas conversas antigas (mostra antes
   de pôr). As duas unidades trocam a lista pela ponte (na hora e a cada minuto; vale a mudança mais nova de cada
   número). Quem um gerente tirou só volta se xingar de novo depois disso. Fica em `db.listaNegra`.
+- **Re-disparo separado** (v3.9.1): "Re-disparar pra quem não respondeu" cria um disparo NOVO na lista
+  ("<nome> · redisparo dd/mm", com barra, números e custo próprios; `redisparoDe` aponta pro original e o original
+  guarda `redisparos`). Não deixa criar outro enquanto um re-disparo da mesma campanha ainda tem fila. No boot, um
+  re-disparo do jeito antigo que estava indo (fila de volta dentro do original já concluído) é separado antes do
+  retomar automático, levando junto quem já tinha recebido de novo (números, custo e o vínculo das mensagens).
 - **Cérebro da IA** (Treinar a IA › Cérebro da IA): o cérebro de cada IA (salvo com o treinamento) e o das análises.
   Chaves: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (variável ou
   colada na tela). O OpenRouter dá acesso a DeepSeek, Grok, Qwen, Mistral, Llama etc. com uma chave só.

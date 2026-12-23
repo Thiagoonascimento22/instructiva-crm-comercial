@@ -2457,10 +2457,11 @@ function OficialDisparo({ isGer = true, showToast, preset = null, onPresetUsado 
   useEffect(() => { carregarCampanhas(); }, [dataFiltro]); // recarrega ao trocar a data
 
   async function redispararCampanha(c) {
-    if (!confirm(`Re-disparar a campanha "${c.nome}"?\n\nVai reenviar o template pra TODO MUNDO que recebeu mas ainda não respondeu (não manda pra quem já respondeu).`)) return;
+    if (!confirm(`Re-disparar a campanha "${c.nome}"?\n\nVai reenviar o template pra TODO MUNDO que recebeu mas ainda não respondeu (não manda pra quem já respondeu).\n\nEle aparece na lista como um disparo novo ("… · redisparo"), com a barra e os números dele.`)) return;
     try {
       const r = await api.ofRedispararCampanha(c.id);
       showToast(`↻ ${r.mensagem || "Re-disparando"}`);
+      if (dataFiltro && dataFiltro !== hojeStr()) setDataFiltro(hojeStr()); // o disparo novo é de hoje
       setTimeout(carregarCampanhas, 1500);
     } catch (e) { showToast("✗ " + e.message); }
   }
@@ -2571,7 +2572,7 @@ function OficialDisparo({ isGer = true, showToast, preset = null, onPresetUsado 
                   <span className={"disp-row-dot " + cls} />
                   <span className="disp-row-main">
                     <span className="disp-row-nome">{c.nome}</span>
-                    <span className="disp-row-meta">{c.template || "Só a imagem"}{c.midia ? (c.modo === "imagem" ? (c.template ? " · só a imagem" : "") : " · com imagem") : ""}{c.criadoPorNome ? " · " + c.criadoPorNome : ""}</span>
+                    <span className="disp-row-meta">{c.redisparoDe ? "↻ só quem não respondeu · " : ""}{c.template || "Só a imagem"}{c.midia ? (c.modo === "imagem" ? (c.template ? " · só a imagem" : "") : " · com imagem") : ""}{c.criadoPorNome ? " · " + c.criadoPorNome : ""}</span>
                   </span>
                   {!agendada && (
                     <span className="dsx-envio" title={(c.enviados || 0) + " de " + (c.total || c.enviados || 0) + " enviados"}>
@@ -2601,7 +2602,7 @@ function OficialDisparo({ isGer = true, showToast, preset = null, onPresetUsado 
       </div>
 
       {abrir && <ModalDisparo isGer={isGer} numeros={numeros} showToast={showToast} preset={presetAtivo} onClose={() => { setAbrir(false); setPresetAtivo(null); }} onDone={() => { setAbrir(false); setPresetAtivo(null); setTimeout(carregarCampanhas, 1500); if (!isGer) setTimeout(() => api.ofMeuLimite().then(setMeuLimite).catch(() => {}), 1500); }} />}
-      {campSel && <ModalMetricas camp={campSel} isGer={isGer} showToast={showToast} onRepassou={carregarCampanhas} onClose={() => setCampSel(null)} onRetomar={retomarCampanha} onRedisparar={redispararCampanha} onExcluir={excluirCampanha} />}
+      {campSel && <ModalMetricas camp={campanhas.find((x) => x.id === campSel.id) || campSel} isGer={isGer} showToast={showToast} onRepassou={carregarCampanhas} onClose={() => setCampSel(null)} onRetomar={retomarCampanha} onRedisparar={redispararCampanha} onExcluir={excluirCampanha} />}
 
       {showTemplates && (
         <div className="pop-bg" onClick={(e) => e.target === e.currentTarget && setShowTemplates(false)}>
@@ -3393,6 +3394,8 @@ function ModalMetricas({ camp, isGer = true, onClose, onRetomar, onRedisparar, o
           <div className="panel-sub" style={{ marginBottom: 14 }}>
             {camp.template ? <>Template <b>{camp.template}</b></> : <b>Só a imagem</b>}{camp.midia ? (camp.modo === "imagem" ? " · só a imagem" : " · com imagem") : ""} · {new Date(camp.criadoEm).toLocaleString("pt-BR")} · total {camp.total} contato(s)
             {camp.criadoPorNome ? <> · disparado por <b>{camp.criadoPorNome}</b></> : null}
+            {camp.redisparoDe ? <div style={{ marginTop: 4 }}>↻ Re-disparo de <b>{camp.redisparoDeNome || "outro disparo"}</b>, só pra quem não respondeu{camp.redisparadoPorNome ? <> · pedido por <b>{camp.redisparadoPorNome}</b></> : null}</div> : null}
+            {(camp.redisparos || []).length ? <div style={{ marginTop: 4 }}>↻ Quem não respondeu recebeu de novo em: {camp.redisparos.map((r, i) => <span key={r.id}>{i ? ", " : ""}<b>{r.nome}</b></span>)} (os números de lá ficam naquele disparo)</div> : null}
           </div>
 
           {agendada ? (
@@ -3466,8 +3469,9 @@ function ModalMetricas({ camp, isGer = true, onClose, onRetomar, onRedisparar, o
                 <I.download className="ico-inline" /> Exportar leads dessa campanha
               </button>
             )}
-            {!agendada && camp.pendentes > 0 && (
-              <button className="disp-camp-acao retomar" onClick={() => { onRetomar && onRetomar(camp); onClose(); }}><I.play className="ico-inline" /> Retomar disparo · {camp.pendentes} faltando</button>
+            {!agendada && camp.pendentes > 0 && (camp.rodando
+              ? <div className="disp-camp-acao enviando"><span className="spin" /> Enviando agora · faltam {Number(camp.pendentes).toLocaleString("pt-BR")}</div>
+              : <button className="disp-camp-acao retomar" onClick={() => { onRetomar && onRetomar(camp); onClose(); }}><I.play className="ico-inline" /> Retomar disparo · {camp.pendentes} faltando</button>
             )}
             {!agendada && !camp.pendentes && camp.enviados > 0 && (
               <button className="disp-camp-acao redisp" onClick={() => { onRedisparar && onRedisparar(camp); onClose(); }}><I.refresh className="ico-inline" /> Re-disparar pra quem não respondeu</button>

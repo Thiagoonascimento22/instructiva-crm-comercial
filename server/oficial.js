@@ -3397,6 +3397,96 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
 
   /* RE-DISPARAR: reenvia o template pra quem recebeu essa campanha mas NÃO respondeu.
      Reconstrói a lista a partir das conversas salvas (não precisa colar nada de novo). */
+  // v3.9.1: o re-disparo vira um disparo NOVO na lista (barra, números e custo próprios), ligado ao original.
+  // Antes a fila voltava pro disparo original e somava tudo nele: não dava pra ver que estava indo.
+  const CAMPOS_DO_ENVIO = new Set(["id", "nome", "enviados", "entregues", "lidos", "responderam", "falhas", "total", "gratis", "cobradasDia", "pulados",
+    "status", "criadoEm", "iniciadoEm", "concluidoEm", "ultimoEnvioEm", "ultimoErro", "ultimoErroEm", "motivoPausa", "pendentes", "_rodando", "agendadoPara",
+    "redisparos", "redisparoDe", "redisparoDeNome", "redisparadoPor", "redisparadoPorNome"]);
+  function novoRedisparo(orig, quando, quem) {
+    const nova = {};
+    for (const [k, v] of Object.entries(orig)) if (!CAMPOS_DO_ENVIO.has(k)) nova[k] = v && typeof v === "object" ? JSON.parse(JSON.stringify(v)) : v;
+    const base = orig.nomeBase || orig.nome || "Disparo";
+    const dia = new Date(quando).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit" });
+    let nome = base + " · redisparo " + dia, n = 2;
+    while ((db.oficial.campanhas || []).some((c) => c.nome === nome)) nome = base + " · redisparo " + dia + " (" + n++ + ")";
+    Object.assign(nova, {
+      id: proximoId("camp"), nome, nomeBase: base,
+      redisparoDe: orig.id, redisparoDeNome: orig.nome,
+      redisparadoPor: quem ? quem.id : null, redisparadoPorNome: quem ? quem.nome : "",
+      enviados: 0, entregues: 0, lidos: 0, responderam: 0, falhas: 0, total: 0,
+      agendadoPara: null, status: "rodando", criadoEm: quando, iniciadoEm: quando,
+    });
+    orig.redisparos = [...(orig.redisparos || []), { id: nova.id, nome, em: quando }].slice(-10);
+    return nova;
+  }
+  // Re-disparo do jeito antigo (fila de volta dentro do original) vira um disparo separado.
+  // Só no boot, ANTES do retomar automático: aqui nada está enviando, então mudar a fila de lugar não manda nada duas vezes.
+  function separarRedisparosAntigos() {
+    const agora = Date.now(), feitos = [];
+    for (const orig of [...(db.oficial.campanhas || [])]) {
+      if (!orig.concluidoEm || !orig.pendentes || !orig.pendentes.length) continue;
+      if (orig.status === "agendada" || orig.status === "concluida") continue;
+      if (agora - Math.max(orig.ultimoEnvioEm || 0, orig.ultimoErroEm || 0) > 6 * 3600000) continue; // parado há muito tempo: fica como está
+      const mc = db.oficial.msgCampanha || {};
+      const movidas = []; // conversas que já receberam o re-disparo
+      for (const ch of Object.values(db.waChats || {})) {
+        if (!ch || ch.campanhaId !== orig.id) continue;
+        const ms = (ch.mensagens || []).filter((m) => m && m.template && m.ts > orig.concluidoEm && m.wamid && mc[m.wamid] === orig.id);
+        if (ms.length) movidas.push({ ch, ms });
+      }
+      let inicio = orig.ultimoEnvioEm || agora;
+      for (const { ms } of movidas) for (const m of ms) if (m.ts < inicio) inicio = m.ts;
+      const nova = novoRedisparo(orig, inicio, null);
+      let env = 0, fal = 0, ent = 0, lid = 0, resp = 0;
+      const porDia = {};
+      for (const { ch, ms } of movidas) {
+        for (const m of ms) {
+          mc[m.wamid] = nova.id; // entregue/lida/falha que chegar depois conta no disparo novo
+          if (m.status === "failed") fal++; else env++;
+          if (m.status === "delivered" || m.status === "read") ent++;
+          if (m.status === "read") lid++;
+          const d = diaBR(m.ts); porDia[d] = (porDia[d] || 0) + 1;
+        }
+        ch.campanhaId = nova.id;
+        ch.campanha = nova.nome;
+        if (ch.eng && ch.eng.campanhaId === orig.id) ch.eng.campanhaId = nova.id;
+        if ((ch.mensagens || []).some((m) => m && m.role === "them")) resp++;
+      }
+      Object.assign(nova, { enviados: env, falhas: fal, entregues: ent, lidos: lid, responderam: resp });
+      orig.enviados = Math.max(0, (orig.enviados || 0) - env);
+      orig.falhas = Math.max(0, (orig.falhas || 0) - fal);
+      orig.entregues = Math.max(0, (orig.entregues || 0) - ent);
+      orig.lidos = Math.max(0, (orig.lidos || 0) - lid);
+      orig.responderam = Math.max(0, (orig.responderam || 0) - resp);
+      if (orig.cobradasDia) { // o custo do re-disparo vai junto
+        nova.cobradasDia = {};
+        for (const [d, n] of Object.entries(porDia)) {
+          const mv = Math.min(n, orig.cobradasDia[d] || 0);
+          if (mv) { nova.cobradasDia[d] = mv; orig.cobradasDia[d] -= mv; if (!orig.cobradasDia[d]) delete orig.cobradasDia[d]; }
+        }
+      }
+      const fila = orig.pendentes.length;
+      nova.total = env + fal + fila;
+      orig.total = Math.max(0, (orig.total || 0) - nova.total);
+      nova.pendentes = orig.pendentes;
+      delete orig.pendentes;
+      nova.status = orig.status === "parada" ? "parada" : "rodando";
+      if (orig.motivoPausa) { nova.motivoPausa = orig.motivoPausa; delete orig.motivoPausa; }
+      nova.ultimoEnvioEm = orig.ultimoEnvioEm || null;
+      if ((orig.ultimoErroEm || 0) >= inicio) { nova.ultimoErro = orig.ultimoErro; nova.ultimoErroEm = orig.ultimoErroEm; }
+      orig.status = "concluida";
+      orig._rodando = false;
+      db.oficial.campanhas.unshift(nova);
+      feitos.push(nova);
+      console.log(`[oficial] re-disparo de “${orig.nome}” virou o disparo “${nova.nome}”: ${env + fal} já enviados + ${fila} na fila`);
+    }
+    if (feitos.length) {
+      if (db.oficial.msgCampanha) db.oficial.msgCampanha = { ...db.oficial.msgCampanha }; // objeto novo = o armazém regrava o índice (valor trocado)
+      salvar();
+    }
+    return feitos;
+  }
+
   app.post("/api/oficial/campanhas/:id/redisparar", auth, exigeTela("disparo"), (req, res) => {
     const campanha = (db.oficial.campanhas || []).find((x) => x.id === req.params.id);
     if (!campanha) return res.status(404).json({ error: "Campanha não encontrada" });
@@ -3404,6 +3494,10 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     const numeroCfg = acharNumero(campanha.numeroId);
     if (!numeroCfg) return res.status(400).json({ error: "Número da campanha não encontrado" });
     if (!numeroCfg.ativo) return res.status(400).json({ error: "O número dessa campanha está inativo" });
+
+    if ((campanha.pendentes && campanha.pendentes.length) || filaAtiva(campanha.id)) return res.status(409).json({ error: "Esse disparo ainda está enviando. Espere terminar pra re-disparar." });
+    const jaNaFila = (db.oficial.campanhas || []).find((x) => x.redisparoDe === campanha.id && x.pendentes && x.pendentes.length);
+    if (jaNaFila) return res.status(409).json({ error: `Já tem um re-disparo dessa campanha com ${jaNaFila.pendentes.length} na fila: “${jaNaFila.nome}”. Abra ele (e clique em Retomar, se estiver pausado) em vez de criar outro.` });
 
     // reconstrói a lista: todos os chats dessa campanha que NÃO responderam
     const alvo = [];
@@ -3417,13 +3511,14 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
       return res.status(400).json({ error: "Ninguém pra re-disparar (todos já responderam ou não há registros)" });
     }
 
-    // cria a fila de pendentes na própria campanha e processa (com retomar automático)
-    campanha.pendentes = alvo;
-    campanha.total = (campanha.total || 0) + alvo.length;
-    campanha.status = "rodando";
+    // v3.9.1: vira um disparo NOVO na lista (com a fila salva: sobrevive a reinício)
+    const nova = novoRedisparo(campanha, Date.now(), req.user);
+    nova.pendentes = alvo;
+    nova.total = alvo.length;
+    db.oficial.campanhas.unshift(nova);
     salvar();
-    processarFilaCampanha(campanha.id, numeroCfg);
-    res.json({ ok: true, total: alvo.length, mensagem: `Re-disparando pra ${alvo.length} contato(s) que não responderam` });
+    processarFilaCampanha(nova.id, numeroCfg);
+    res.json({ ok: true, total: alvo.length, campanhaId: nova.id, nome: nova.nome, mensagem: `Novo disparo “${nova.nome}” indo pra ${alvo.length} contato(s) que não responderam` });
   });
 
   /* EXPORTAR: baixa um .txt com TODOS os números que já receberam algum disparo
@@ -5538,6 +5633,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
   setTimeout(() => {
     // v3.4.6: no boot nada está enviando: limpa a marca velha (era ela que travava a campanha pra sempre)
     for (const c of db.oficial.campanhas || []) if (c._rodando) c._rodando = false;
+    try { separarRedisparosAntigos(); } catch (e) { console.error("[oficial] separar re-disparo antigo:", e && e.message); } // v3.9.1
     const agoraBoot = Date.now();
     const todas = (db.oficial.campanhas || []).filter((c) => c.pendentes && c.pendentes.length > 0 && c.status !== "parada" && c.status !== "agendada");
     // só retoma sozinho o que estava enviando nas últimas 6 horas; o resto fica pausado (não manda mensagem velha)
