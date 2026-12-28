@@ -706,6 +706,19 @@ textarea {
   color: var(--perdeu);
   font-weight: 700;
 }
+/* v3.9.2 Desligar da empresa (Editar pessoa) */
+.deslig-abrir { margin-top: 10px; width: 100%; background: transparent; border: 1px dashed var(--line); border-radius: 10px; padding: 9px 12px; font: inherit; font-size: 13px; font-weight: 600; color: var(--perdeu); cursor: pointer; text-align: left; }
+.deslig-abrir:hover { background: var(--bg); }
+.deslig { margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--bg); }
+.deslig-t { font-weight: 800; font-size: 14px; margin-bottom: 4px; }
+.deslig-sub { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.deslig-sub .spin { width: 14px; height: 14px; border-width: 2px; margin: 0; flex: none; }
+.deslig-lista { margin: 8px 0 12px; padding-left: 18px; font-size: 13px; line-height: 1.5; }
+.deslig-lista li { margin: 2px 0; }
+.deslig-acoes { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.deslig .deslig-acoes .btn.deslig-btn { background: var(--perdeu); color: #fff; border-color: var(--perdeu); }
+.deslig .deslig-acoes .btn.deslig-btn:disabled { opacity: .5; cursor: default; }
+.deslig-erro { margin-top: 8px; font-size: 13px; color: var(--perdeu); font-weight: 600; }
 
 /* ---------- DRAWER ---------- */
 .scrim {

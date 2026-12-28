@@ -4784,6 +4784,133 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     );
   });
 
+  /* ============================================================
+     v3.9.2 DESLIGAR DA EMPRESA: a pessoa saiu. Tudo que ela atendia passa de
+     uma vez pra quem o gerente escolher: conversas (abertas e encerradas),
+     cards do funil que ainda não viraram matrícula, os números de WhatsApp em
+     que ela era a dona (quem mandar mensagem neles cai com o novo dono),
+     listas de entrada, rodízio, Instagram e disparos com fila. O acesso dela
+     é desativado. Vendas, matrículas, pontos e histórico ficam no nome dela.
+     ============================================================ */
+  const ETAPAS_GANHAS = new Set(["matriculado", "ganho"]);
+  function levantarDesligamento(u) {
+    const chats = Object.values(db.waChats || {}).filter((c) => c && c.vendedorId === u.id && (c.canal === "oficial" || c.canal === "instagram"));
+    const leads = db.oficial.crmLeads || [];
+    const cards = leads.filter((l) => l && l.vendedorId === u.id && !ETAPAS_GANHAS.has(String(l.etapa || "")));
+    const vendidos = leads.filter((l) => l && l.vendedorId === u.id && ETAPAS_GANHAS.has(String(l.etapa || ""))).length;
+    const numeros = (db.oficial.numeros || []).filter((n) => n && n.vendedorId === u.id);
+    const listas = (db.oficial.reservaListas || []).filter((l) => l && (l.vendedorFixoId === u.id || l.responsavelId === u.id || (Array.isArray(l.recebedoresIds) && l.recebedoresIds.includes(u.id))));
+    const camps = (db.oficial.campanhas || []).filter((c) => c && c.vendedorDestino === u.id && (c.pendentes || []).length);
+    const ig = !!(db.oficial.instagram && db.oficial.instagram.vendedorId === u.id);
+    const lideres = (db.users || []).filter((x) => x && x.id !== u.id && Array.isArray(x.lideradosIds) && x.lideradosIds.includes(u.id));
+    return { chats, cards, vendidos, numeros, listas, camps, ig, lideres };
+  }
+  const destinosDesligar = (u) => (db.users || []).filter((x) => x.id !== u.id && x.role === "vendedor" && x.ativo)
+    .sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR")).map((x) => ({ id: x.id, nome: x.nome, recebendo: !!x.oficialAtivo }));
+
+  app.get("/api/equipe/:id/desligar", auth, gerenteOnly, (req, res) => {
+    const u = (db.users || []).find((x) => x.id === req.params.id);
+    if (!u) return res.status(404).json({ error: "Pessoa não encontrada" });
+    const r = levantarDesligamento(u);
+    res.json({
+      id: u.id, nome: u.nome, ativo: !!u.ativo, recebendo: !!u.oficialAtivo,
+      conversas: r.chats.length, abertas: r.chats.filter((c) => !c.encerrado).length,
+      naoLidas: r.chats.filter((c) => (c.naoLidas || 0) > 0).length,
+      cards: r.cards.length, vendidos: r.vendidos,
+      numeros: r.numeros.map((n) => n.apelido || n.numero || n.id),
+      listas: r.listas.map((l) => l.nome), disparos: r.camps.map((c) => c.nome), instagram: r.ig,
+      lideres: r.lideres.map((x) => x.nome),
+      desligadoEm: u.desligadoEm || null, desligadoParaNome: u.desligadoParaNome || "",
+      destinos: destinosDesligar(u),
+    });
+  });
+
+  app.post("/api/equipe/:id/desligar", auth, gerenteOnly, (req, res) => {
+    const u = (db.users || []).find((x) => x.id === req.params.id);
+    if (!u) return res.status(404).json({ error: "Pessoa não encontrada" });
+    if (u.id === req.user.id) return res.status(400).json({ error: "Você não pode desligar a si mesmo" });
+    if (u.dono) return res.status(400).json({ error: "O dono do sistema não pode ser desligado" });
+    const paraId = String((req.body && req.body.paraId) || "");
+    const para = (db.users || []).find((x) => x.id === paraId && x.id !== u.id && x.role === "vendedor" && x.ativo);
+    if (!para) return res.status(400).json({ error: "Escolha um vendedor ativo pra receber as conversas e os leads" });
+
+    const agora = Date.now(), por = req.user.nome || "Gerente", jaAtivo = !!u.ativo;
+    const r = levantarDesligamento(u);
+    const texto = `${por} desligou ${u.nome} da empresa: passou para ${para.nome}`;
+
+    // conversas: todas (abertas e encerradas), pra caixa dela zerar e o cliente que voltar cair com quem ficou
+    for (const chat of r.chats) {
+      chat.vendedorId = para.id;
+      chat.vendedorNome = para.nome;
+      if (!chat.encerrado) chat.atribuidoEm = agora;
+      if (chat.eng && chat.eng.vendedorId === u.id) { chat.eng.vendedorId = para.id; chat.eng.prazoEm = null; }
+      if (!Array.isArray(chat.notas)) chat.notas = [];
+      chat.notas.push({ tipo: "transferencia", texto, ts: agora, por });
+      if (chat.notas.length > 100) chat.notas = chat.notas.slice(-100);
+    }
+    // cards do funil que ainda estão andando (matrícula/ganho fica no nome dela)
+    for (const l of r.cards) {
+      l.vendedorId = para.id;
+      if ("vendedorNome" in l) l.vendedorNome = para.nome;
+      l.atualizadoEm = agora;
+      if (!Array.isArray(l.historico)) l.historico = [];
+      l.historico.push({ tipo: "atribuido", texto: `Passado para ${para.nome} (${u.nome} saiu da empresa)`, ts: agora, dados: { de: u.id, para: para.id, por: req.user.id || null, auto: false, lote: true, redistribuido: true, desligamento: true } });
+    }
+    // números em que ela era a dona: passam a ser do novo dono (o número continua o mesmo pro cliente)
+    for (const n of r.numeros) n.vendedorId = para.id;
+    // listas de entrada
+    for (const l of r.listas) {
+      if (l.vendedorFixoId === u.id) l.vendedorFixoId = para.id;
+      if (l.responsavelId === u.id) l.responsavelId = para.id;
+      if (Array.isArray(l.recebedoresIds) && l.recebedoresIds.includes(u.id)) {
+        l.recebedoresIds = [...new Set(l.recebedoresIds.map((id) => (id === u.id ? para.id : id)))];
+      }
+      l.atualizadoEm = agora;
+    }
+    for (const c of r.camps) c.vendedorDestino = para.id;
+    if (r.ig) db.oficial.instagram.vendedorId = para.id;
+    if (Array.isArray(db.oficial.crmVendedores) && db.oficial.crmVendedores.includes(u.id)) {
+      db.oficial.crmVendedores = [...new Set(db.oficial.crmVendedores.map((id) => (id === u.id ? para.id : id)))];
+    }
+    for (const x of r.lideres) x.lideradosIds = x.lideradosIds.filter((id) => id !== u.id);
+
+    // ela sai do rodízio e perde o acesso (o login fica guardado; dá pra reativar em Editar)
+    u.oficialAtivo = false;
+    u.ativo = false;
+    u.lideradosIds = [];
+    if (!u.desligadoEm || jaAtivo) u.desligadoEm = agora; // passar de novo (sobra) não muda a data em que saiu
+    u.desligadoPara = para.id;
+    u.desligadoParaNome = para.nome;
+
+    // registro pra conferir/desfazer na mão se precisar
+    if (!Array.isArray(db.oficial.desligamentos)) db.oficial.desligamentos = [];
+    const mudou = jaAtivo || r.chats.length || r.cards.length || r.numeros.length || r.listas.length || r.camps.length || r.ig;
+    if (mudou) db.oficial.desligamentos.unshift({
+      em: agora, por: req.user.id || null, porNome: por, de: u.id, deNome: u.nome, para: para.id, paraNome: para.nome,
+      conversas: r.chats.map((c) => c.id), cards: r.cards.map((l) => l.id), numeros: r.numeros.map((n) => n.id),
+      listas: r.listas.map((l) => l.id), disparos: r.camps.map((c) => c.id), instagram: r.ig,
+    });
+    if (db.oficial.desligamentos.length > 20) db.oficial.desligamentos = db.oficial.desligamentos.slice(0, 20);
+    salvar();
+    console.log(`[equipe] ${texto}: ${r.chats.length} conversa(s), ${r.cards.length} card(s), ${r.numeros.length} número(s), ${r.listas.length} lista(s)`);
+    res.json({ ok: true, nome: u.nome, para: para.nome, conversas: r.chats.length, abertas: r.chats.filter((c) => !c.encerrado).length, cards: r.cards.length, vendidos: r.vendidos, numeros: r.numeros.map((n) => n.apelido || n.numero || n.id) });
+  });
+
+  // v3.9.2: rede de segurança — conversa de quem foi desligado que, por algum motivo, ficou no nome dele
+  // vai pra quem ficou com as coisas dele assim que o cliente mandar mensagem (só vale pra quem passou pelo "Desligar")
+  function herdarDeDesligado(chat) {
+    if (!chat || !chat.vendedorId) return;
+    const atual = (db.users || []).find((u) => u.id === chat.vendedorId);
+    if (!atual || atual.ativo || !atual.desligadoEm) return;
+    const herdeiro = (db.users || []).find((u) => u.id === atual.desligadoPara && podeReceberLeads(u));
+    const de = atual.nome;
+    if (herdeiro) { chat.vendedorId = herdeiro.id; chat.vendedorNome = herdeiro.nome; chat.atribuidoEm = Date.now(); }
+    else { chat.vendedorId = null; chat.vendedorNome = ""; }
+    if (chat.eng && chat.eng.vendedorId === atual.id) chat.eng.vendedorId = herdeiro ? herdeiro.id : null;
+    if (!Array.isArray(chat.notas)) chat.notas = [];
+    chat.notas.push({ tipo: "transferencia", texto: herdeiro ? `${de} saiu da empresa: conversa passada para ${herdeiro.nome}` : `${de} saiu da empresa: conversa voltou pra distribuição`, ts: Date.now(), por: "Sistema" });
+  }
+
   /* encerrar atendimento (some da lista ativa do vendedor) */
   app.post("/api/oficial/chats/:id/encerrar", auth, (req, res) => {
     const chat = db.waChats[req.params.id];
@@ -5397,6 +5524,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     // O resto segue a regra de sempre: sem dono -> dono do número / rodízio.
     // v3.9: xingou -> lista negra (nunca mais recebe disparo). A conversa segue normal.
     try { if (listaNegra) listaNegra.conferirMensagem(chat, msgObj); } catch (e) { console.error("[lista-negra]", e.message); }
+    try { herdarDeDesligado(chat); } catch (e) { console.error("[equipe] herdar:", e.message); } // v3.9.2
     if (filtroPonte === "guardar") return; // conversa da ponte: já está com o vendedor daqui, sem IA nem rodízio
     if (engenharia.aoReceber(chat, numeroCfg, msgObj)) return;
     if (!chat.vendedorId) atribuirLead(chat);

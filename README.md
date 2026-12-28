@@ -117,6 +117,13 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
   guarda `redisparos`). Não deixa criar outro enquanto um re-disparo da mesma campanha ainda tem fila. No boot, um
   re-disparo do jeito antigo que estava indo (fila de volta dentro do original já concluído) é separado antes do
   retomar automático, levando junto quem já tinha recebido de novo (números, custo e o vínculo das mensagens).
+- **Desligar da empresa** (v3.9.2): Configurações › Equipe › Editar › "Saiu da empresa?". Mostra o que está com a
+  pessoa e passa tudo de uma vez pra um vendedor ativo: conversas (abertas e encerradas, com nota), cards do funil
+  que não viraram matrícula/ganho, números de WhatsApp em que ela era a dona, listas de entrada, pool do CRM,
+  Instagram e disparos com fila. Tira do rodízio, de líder de equipe e desativa o acesso (`desligadoEm`,
+  `desligadoPara`). Vendas, pontos e histórico ficam no nome dela. Registro em `db.oficial.desligamentos` (ids de
+  tudo que mudou, últimos 20). Rede de segurança: conversa de quem foi desligado que ainda estiver no nome dele vai
+  pro herdeiro assim que o cliente escreve.
 - **Cérebro da IA** (Treinar a IA › Cérebro da IA): o cérebro de cada IA (salvo com o treinamento) e o das análises.
   Chaves: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (variável ou
   colada na tela). O OpenRouter dá acesso a DeepSeek, Grok, Qwen, Mistral, Llama etc. com uma chave só.

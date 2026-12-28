@@ -1365,7 +1365,7 @@ function Equipe({ showToast, meId }) {
               }} />
             </label>
             <div className="info">
-              <div className="nm">{u.nome} {!u.ativo && <span className="tag-off">• desativado</span>}</div>
+              <div className="nm">{u.nome} {!u.ativo && <span className="tag-off">{u.desligadoEm ? `• saiu em ${new Date(u.desligadoEm).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}${u.desligadoParaNome ? " · tudo foi para " + u.desligadoParaNome : ""}` : "• desativado"}</span>}</div>
               <div className="sub">{u.role === "vendedor" ? "vendedor monitorado no WhatsApp" : "@" + u.login + " · acessa o sistema"}</div>
             </div>
             <span className={"tag-role " + (u.role === "vendedor" ? "ven" : u.role === "suporte" ? "sup" : "ger")}>{u.role === "gerente" ? "Gerente" : u.role === "suporte" ? "Suporte" : "Vendedor"}</span>
@@ -1381,6 +1381,12 @@ function Equipe({ showToast, meId }) {
         <UserForm
           user={editing.id ? editing : null}
           todosUsuarios={users}
+          meId={meId}
+          onDesligado={(r) => {
+            setEditing(null);
+            carregar();
+            showToast(`✓ ${r.nome} foi desligado(a): ${Number(r.conversas || 0).toLocaleString("pt-BR")} conversa(s) e ${Number(r.cards || 0).toLocaleString("pt-BR")} card(s) agora estão com ${r.para}`);
+          }}
           onClose={() => setEditing(null)}
           onSaved={(u, novo) => {
             setUsers((l) => (novo ? [...l, u] : l.map((x) => (x.id === u.id ? u : x))));
@@ -1393,7 +1399,64 @@ function Equipe({ showToast, meId }) {
   );
 }
 
-function UserForm({ user, todosUsuarios, onClose, onSaved }) {
+/* v3.9.2 Desligar da empresa: mostra o que está com a pessoa e passa tudo de uma vez pra quem o gerente escolher */
+function DesligarPessoa({ user, onFeito }) {
+  const [aberto, setAberto] = useState(false);
+  const [p, setP] = useState(null);
+  const [para, setPara] = useState("");
+  const [indo, setIndo] = useState(false);
+  const [erro, setErro] = useState("");
+  const prim = String(user.nome || "").split(" ")[0];
+  const n = (x) => Number(x || 0).toLocaleString("pt-BR");
+  async function abrir() {
+    setAberto(true); setErro(""); setP(null);
+    try { setP(await api.desligarPrevia(user.id)); } catch (e) { setErro(e.message); }
+  }
+  const dest = p && p.destinos.find((d) => d.id === para);
+  async function confirmar() {
+    if (!dest) return;
+    if (!confirm(`Desligar ${p.nome} da empresa?\n\nTudo que está com ${prim} vai para ${dest.nome}: ${n(p.conversas)} conversa(s) e ${n(p.cards)} card(s) do funil${p.numeros.length ? ", e o número " + p.numeros.join(", ") + " passa a ser de " + dest.nome : ""}.\n\n${prim} perde o acesso ao CRM.`)) return;
+    setIndo(true); setErro("");
+    try { onFeito(await api.desligar(user.id, para)); } catch (e) { setErro(e.message); setIndo(false); }
+  }
+  if (!aberto) return (
+    <button type="button" className="deslig-abrir" onClick={abrir}>Saiu da empresa? Desligar e passar tudo para outra pessoa</button>
+  );
+  return (
+    <div className="deslig">
+      <div className="deslig-t">Desligar {prim} da empresa</div>
+      {!p && !erro && <div className="deslig-sub"><span className="spin" /> Conferindo o que está com {prim}…</div>}
+      {p && (
+        <>
+          <div className="deslig-sub">Vai tudo de uma vez para a pessoa que você escolher:</div>
+          <ul className="deslig-lista">
+            <li><b>{n(p.conversas)}</b> conversa(s) da caixa de entrada ({n(p.abertas)} abertas{p.naoLidas ? ", " + n(p.naoLidas) + " com mensagem não lida" : ""})</li>
+            <li><b>{n(p.cards)}</b> card(s) do funil{p.vendidos ? ` · as ${n(p.vendidos)} matrículas continuam no nome de ${prim}` : ""}</li>
+            {p.numeros.length > 0 && <li>Número de WhatsApp <b>{p.numeros.join(", ")}</b>: quem mandar mensagem nele passa a cair com a pessoa escolhida</li>}
+            {p.listas.length > 0 && <li>Listas de entrada: {p.listas.join(", ")}</li>}
+            {p.disparos.length > 0 && <li>Disparos com fila: {p.disparos.join(", ")}</li>}
+            {p.instagram && <li>Mensagens do Instagram</li>}
+            <li>{prim} sai do rodízio e perde o acesso ao CRM. Vendas, pontos e histórico continuam no nome de {prim}.</li>
+          </ul>
+          <div className="field" style={{ marginBottom: 8 }}>
+            <label>Passar tudo para</label>
+            <select className="select" value={para} onChange={(e) => setPara(e.target.value)} disabled={indo}>
+              <option value="">Escolha quem vai receber…</option>
+              {p.destinos.map((d) => <option key={d.id} value={d.id}>{d.nome}</option>)}
+            </select>
+          </div>
+          <div className="deslig-acoes">
+            <button type="button" className="btn btn-sm" onClick={() => setAberto(false)} disabled={indo}>Cancelar</button>
+            <button type="button" className="btn btn-sm deslig-btn" disabled={!dest || indo} onClick={confirmar}>{indo ? "Passando…" : dest ? `Desligar e passar para ${dest.nome.split(" ")[0]}` : "Desligar e passar tudo"}</button>
+          </div>
+        </>
+      )}
+      {erro && <div className="deslig-erro">{erro}</div>}
+    </div>
+  );
+}
+
+function UserForm({ user, todosUsuarios, meId, onDesligado, onClose, onSaved }) {
   const novo = !user;
   const [f, setF] = useState({
     nome: user?.nome || "", login: user?.login || "", senha: "",
@@ -1408,7 +1471,7 @@ function UserForm({ user, todosUsuarios, onClose, onSaved }) {
   useEffect(() => { if (!novo) api.ondeIA().then(setOndeIA).catch(() => {}); }, [novo]);
   const liberaIA = !!(ondeIA && ondeIA.podeLiberarIA && ondeIA.souDono);
   // outros vendedores (que não o próprio) pra escolher quem ele lidera
-  const outrosVend = (todosUsuarios || []).filter((u) => u.role === "vendedor" && (!user || u.id !== user.id));
+  const outrosVend = (todosUsuarios || []).filter((u) => u.role === "vendedor" && (!user || u.id !== user.id) && (u.ativo || (user && (user.lideradosIds || []).includes(u.id))));
   const toggleLiderado = (id) => setF((s) => ({ ...s, lideradosIds: s.lideradosIds.includes(id) ? s.lideradosIds.filter((x) => x !== id) : [...s.lideradosIds, id] }));
   const [saving, setSaving] = useState(false);
   const set = (k, v) => setF((s) => ({ ...s, [k]: v }));
@@ -1508,6 +1571,9 @@ function UserForm({ user, todosUsuarios, onClose, onSaved }) {
               <input type="checkbox" checked={f.ativo} onChange={(e) => set("ativo", e.target.checked)} style={{ width: 17, height: 17 }} />
               Ativo
             </label>
+          )}
+          {!novo && user.ativo && user.id !== meId && !user.dono && onDesligado && (
+            <DesligarPessoa user={user} onFeito={onDesligado} />
           )}
         </div>
         <div className="mf">

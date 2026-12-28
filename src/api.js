@@ -48,6 +48,8 @@ export const api = {
   createUser: (dados) => req("POST", "/api/users", dados),
   updateUser: (id, dados) => req("PUT", "/api/users/" + id, dados),
   deleteUser: (id) => req("DELETE", "/api/users/" + id),
+  desligarPrevia: (id) => req("GET", "/api/equipe/" + id + "/desligar"), // v3.9.2
+  desligar: (id, paraId) => req("POST", "/api/equipe/" + id + "/desligar", { paraId }),
 
   listCards: (responsavel) =>
     req("GET", "/api/cards" + (responsavel ? "?responsavel=" + responsavel : "")),
