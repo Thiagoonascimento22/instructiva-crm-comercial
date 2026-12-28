@@ -5758,7 +5758,14 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
   // RETOMAR AUTOMÁTICO: se o servidor reiniciou com campanhas que tinham envios
   // pendentes, continua de onde parou sozinho (espera 5s pra tudo carregar).
   // (as AGENDADAS ficam de fora — quem cuida delas é o agendador abaixo)
-  setTimeout(() => {
+  // v3.9.2: com Postgres o banco pode levar mais de 5s pra carregar; aí espera mais um pouco em vez de derrubar o servidor
+  setTimeout(function retomarNoBoot(tentativa = 0) {
+    if (!db || !db.oficial) {
+      if (tentativa < 150) setTimeout(() => retomarNoBoot(tentativa + 1), 2000);
+      else console.error("[oficial] o banco não carregou em 5 min: não retomei disparos sozinho");
+      return;
+    }
+    if (tentativa) console.log(`[oficial] banco demorou pra carregar: retomar automático rodou ${tentativa * 2}s depois`);
     // v3.4.6: no boot nada está enviando: limpa a marca velha (era ela que travava a campanha pra sempre)
     for (const c of db.oficial.campanhas || []) if (c._rodando) c._rodando = false;
     try { separarRedisparosAntigos(); } catch (e) { console.error("[oficial] separar re-disparo antigo:", e && e.message); } // v3.9.1
