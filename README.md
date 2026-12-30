@@ -124,6 +124,10 @@ rode `npm run build` e suba o `dist/` junto. Confira o que está no ar em `/api/
   `desligadoPara`). Vendas, pontos e histórico ficam no nome dela. Registro em `db.oficial.desligamentos` (ids de
   tudo que mudou, últimos 20). Rede de segurança: conversa de quem foi desligado que ainda estiver no nome dele vai
   pro herdeiro assim que o cliente escreve.
+- **Gerente dono de número** (v3.9.3): cliente novo num número com dono vai direto pro dono também quando o dono é
+  gerente que está recebendo leads (no rodízio), ex.: vendedor promovido que continua vendendo. Gerente fora do
+  rodízio segue como antes (o número cai no rodízio). Editar o número com um gerente de dono não dá mais
+  "Vendedor inválido", e a tela de Números mostra o dono atual mesmo sendo gerente.
 - **Cérebro da IA** (Treinar a IA › Cérebro da IA): o cérebro de cada IA (salvo com o treinamento) e o das análises.
   Chaves: `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY` (variável ou
   colada na tela). O OpenRouter dá acesso a DeepSeek, Grok, Qwen, Mistral, Llama etc. com uma chave só.

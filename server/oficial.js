@@ -400,10 +400,12 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     // já tem dono? mantém
     if (chat.vendedorId) return chat.vendedorId;
     // MODELO "1 número por vendedor": se o número tem dono, o lead vai DIRETO pra ele
+    // v3.9.3: vale também pro GERENTE que está recebendo leads (no rodízio) — ex.: vendedor
+    // promovido a gerente que continua vendendo. Gerente fora do rodízio segue como antes (rodízio).
     const numeroCfg = acharNumero(chat.numeroOficialId);
     if (numeroCfg && numeroCfg.vendedorId) {
       const dono = db.users.find(
-        (u) => u.id === numeroCfg.vendedorId && u.role === "vendedor" && u.ativo
+        (u) => u.id === numeroCfg.vendedorId && u.ativo && (u.role === "vendedor" || (u.role === "gerente" && u.oficialAtivo))
       );
       if (dono) {
         chat.vendedorId = dono.id;
@@ -1059,7 +1061,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     if (!token && !db.oficial.tokenGlobal) {
       return res.status(400).json({ error: "Configure o Token da Meta (botão no topo) ou informe um token para este número" });
     }
-    if (vendedorId && !db.users.some((u) => u.id === vendedorId && u.role === "vendedor")) {
+    if (vendedorId && !db.users.some((u) => u.id === vendedorId && (u.role === "vendedor" || u.role === "gerente"))) {
       return res.status(400).json({ error: "Vendedor inválido" });
     }
     const novo = {
@@ -1094,7 +1096,7 @@ export function instalarCanalOficial({ armazem, obterVendas, vendasMod, versaoCo
     if (b.ativo !== undefined) n.ativo = !!b.ativo;
     if (b.vendedorId !== undefined) {
       const vid = String(b.vendedorId || "").trim() || null;
-      if (vid && !db.users.some((u) => u.id === vid && u.role === "vendedor")) {
+      if (vid && !db.users.some((u) => u.id === vid && (u.role === "vendedor" || u.role === "gerente"))) {
         return res.status(400).json({ error: "Vendedor inválido" });
       }
       n.vendedorId = vid;      // RELIGA conversas travadas: ao definir o dono, joga as respostas que ficaram

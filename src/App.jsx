@@ -10049,6 +10049,7 @@ function OficialNumeros({ showToast }) {
                 <select className="input" value={form.vendedorId || ""} onChange={(e) => setForm({ ...form, vendedorId: e.target.value })}>
                   <option value="">🔀 Nenhum — distribuição automática por % (modelo antigo)</option>
                   {vendedores.map((v) => <option key={v.id} value={v.id}>👤 {v.nome}</option>)}
+                  {form.vendedorId && !vendedores.some((v) => v.id === form.vendedorId) ? <option value={form.vendedorId}>👤 {form.vendedorNome || "Dono atual"} (gerente)</option> : null}
                 </select>
                 <div className="onum-dica" style={{ marginTop: 8 }}>
                   Ao vincular um vendedor, <b>só ele</b> vê este número, cria os templates dele e dispara por ele — e todo lead que responder cai <b>direto pra ele</b>.
